@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+case ${1:-status} in
+    status) exec /usr/sbin/nft list table inet bypasser ;;
+    reload) exec /usr/sbin/nft -f /etc/firewall.nft ;;
+    *) echo 'Usage: firewall [status|reload]' >&2; exit 2 ;;
+esac

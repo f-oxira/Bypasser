@@ -1,0 +1,200 @@
+#!/bin/sh
+# Install only onto two empty, preformatted internal partitions.
+set -eu
+set -o pipefail
+gui=${1:-}
+message() {
+    if [ "$gui" = --gui ]; then desk --prompt message "$1" "$2" '' || :
+    else echo "$1: $2"; fi
+}
+fail() { message 'Setup stopped' "$1" >&2; exit 1; }
+ask() {
+    if [ "$gui" = --gui ]; then desk --prompt "$@"; return; fi
+    printf '%s\n%s\n%s\n> ' "$2" "$3" "$4" >&2
+    if [ "$1" = secret ]; then stty -echo; fi
+    IFS= read -r answer || exit 1
+    if [ "$1" = secret ]; then stty echo; echo >&2; fi
+    printf '%s\n' "$answer"
+}
+[ -s /live/BOOTX64.EFI ] && [ ! -e /etc/installed ] || fail 'Live media required.'
+config=$(cat /live/base/etc/bypasser-boot-config) || fail 'Missing boot configuration name.'
+printf '%s\n' "$config" | grep -Eq '^bypasser-[0-9a-f]{32}\.cfg$' || fail 'Invalid boot configuration name.'
+[ "${#config}" -eq 45 ] || fail 'Invalid boot configuration length.'
+base=$(mktemp -d /run/setup.XXXXXX)
+root=$base/system
+esp=$base/efi
+mkdir "$root" "$esp"
+mapped=
+cleanup() {
+    stty echo 2>/dev/null || :
+    umount "$esp" 2>/dev/null || :
+    umount "$root" 2>/dev/null || :
+    [ -z "$mapped" ] || /usr/sbin/cryptsetup close bypasser-root || :
+    rm -f "$base/devices" "$base/efi-list"
+    rmdir "$root" "$esp" "$base" 2>/dev/null || :
+}
+trap cleanup EXIT
+trap 'exit 1' HUP TERM INT
+partition() {
+    case $1 in ''|*[!a-z0-9]*) return 1;; esac
+    [ ${#1} -le 18 ] && [ -b "/dev/$1" ] && [ -f "/sys/class/block/$1/partition" ] || return 1
+    path=$(realpath "/sys/class/block/$1") || return 1
+    case $path in */usb[0-9]*/*) return 1;; esac
+    [ ! -e "$path/ro" ] || [ "$(cat "$path/ro")" = 0 ] || return 1
+    for holder in "$path"/holders/*; do
+        [ ! -e "$holder" ] || return 1
+    done
+    number=$(cat "$path/dev") || return 1
+    if awk -v dev="$number" '$3==dev {found=1} END{exit !found}' /proc/self/mountinfo; then return 1; fi
+    dirname "$path"
+}
+choice() {
+    sectors=$(cat "/sys/class/block/$1/size" 2>/dev/null) || sectors=
+    case $sectors in
+        ''|*[!0-9]*) echo "$1";;
+        *) if [ "$gui" = --gui ]; then echo "$1:$((sectors / 2048))"; else echo "$1"; fi;;
+    esac
+}
+empty() {
+    for file in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+        [ -e "$file" ] || [ -L "$file" ] || continue
+        if [ "$file" = "$root/lost+found" ] && [ ! -L "$file" ] && [ -d "$file" ]; then
+            items=$(ls -A "$file") || return 1
+            [ -n "$items" ] || continue
+        fi
+        return 1
+    done
+}
+check() {
+    empty "$root" && empty "$esp" || fail 'Both partitions must be empty.'
+    required=$(cat /live/required-kib) || fail 'Missing image size.'
+    case $required in ''|*[!0-9]*) fail 'Invalid image size.';; esac
+    [ "$required" -ge 2097152 ] || required=2097152
+    [ "$(df -Pk "$root" | awk 'NR==2 {print $4}')" -ge "$required" ] &&
+    [ "$(df -Pk "$esp" | awk 'NR==2 {print $4}')" -ge 1048576 ] || fail "Need $required KiB system and 1 GiB EFI free."
+}
+scan() {
+for item in /sys/class/block/*; do
+    name=${item##*/}
+    partition "$name" >/dev/null || continue
+    choice "$name" >> "$base/devices"
+done
+}
+scan
+if [ "$gui" = --gui ] && [ ! -s "$base/devices" ]; then
+    /usr/bin/python3 -I /usr/lib/bypasser/prepare.py || exit 2
+    scan
+fi
+[ -s "$base/devices" ] || fail 'No unmounted internal partitions detected.'
+devices=$(tr '\n' ' ' < "$base/devices")
+sys=$(ask disk '1 / 4   System' 'Empty ext4 or LUKS2 with empty ext4' "$devices") || exit 2
+disk=$(partition "$sys") || fail 'Invalid or unavailable system partition.'
+while IFS=: read -r name size; do
+    [ "$name" != "$sys" ] || continue
+    parent=$(partition "$name") || continue
+    [ "$parent" = "$disk" ] || continue
+    choice "$name" >> "$base/efi-list"
+done < "$base/devices"
+[ -s "$base/efi-list" ] || fail 'No separate EFI candidate on this disk.'
+devices=$(tr '\n' ' ' < "$base/efi-list")
+efi=$(ask disk '1 / 4   EFI' 'Empty FAT32 EFI partition on the same disk' "$devices") || exit 2
+other=$(partition "$efi") || fail 'Invalid or unavailable EFI partition.'
+[ "$disk" = "$other" ] && [ "$efi" != "$sys" ] || fail 'Select separate partitions on one disk.'
+device=/dev/$sys
+crypto=
+if /usr/sbin/cryptsetup isLuks --type luks2 "$device" 2>/dev/null; then
+    outer=$(/usr/sbin/cryptsetup luksUUID "$device") || fail 'Cannot identify LUKS container.'
+    case $outer in *[!a-f0-9-]*) fail 'Invalid LUKS UUID.';; esac
+    [ ${#outer} -eq 36 ] || fail 'Invalid LUKS UUID.'
+    phrase=$(ask secret 'Unlock LUKS2' 'Existing disk passphrase (not login)' '') || exit 2
+    printf '%s' "$phrase" | /usr/sbin/cryptsetup open --type luks2 --key-file=- "$device" bypasser-root || fail 'Disk unlock failed.'
+    unset phrase
+    mapped=yes
+    crypto=" bypasser.luks=$outer"
+    device=/dev/mapper/bypasser-root
+fi
+info=$(blkid "$device")
+echo "$info" | grep -q 'TYPE="ext4"' || fail 'System partition must be ext4.'
+uuid=$(echo "$info" | sed -n 's/.* UUID="\([0-9a-fA-F-]*\)".*/\1/p')
+[ ${#uuid} -eq 36 ] || fail 'Missing system UUID.'
+mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$device" "$root" || fail 'Cannot read system partition.'
+mount -t vfat -o ro,nodev,nosuid,noexec "/dev/$efi" "$esp" || fail 'Cannot read EFI partition.'
+check
+user=$(ask user '2 / 4   Account' 'Choose a username, starting with a letter.' 'Up to 24 lowercase letters and digits.') || exit 2
+case $user in ''|root|[0-9]*|*[!a-z0-9]*) fail 'Invalid username.';; esac
+[ ${#user} -le 24 ] || fail 'Username too long.'
+password=$(ask secret '2 / 4   Password' 'Enter 12 to 64 characters. No colon.' '') || exit 2
+repeat=$(ask secret '2 / 4   Confirm' 'Enter your password again.' '') || exit 2
+[ "$password" = "$repeat" ] && [ ${#password} -ge 12 ] && [ ${#password} -le 64 ] || fail 'Password length or confirmation incorrect.'
+case $password in *:*) fail 'Password cannot contain a colon.';; esac
+confirm=$(ask review '3 / 4   Review' "Account: $user   Type to write:" "INSTALL $sys $efi") || exit 2
+[ "$confirm" = "INSTALL $sys $efi" ] || fail 'Confirmation mismatch. Nothing installed.'
+if [ "$gui" = --gui ]; then
+    desk --prompt message '4 / 4   Install' 'Continue to copy files. Do not power off.' '' || exit 2
+fi
+# Keep the same devices mounted from inspection through the final write.
+mount -o remount,rw,nodev,nosuid,noexec "$device" "$root" || fail 'Cannot enable system writes.'
+mount -o remount,rw,nodev,nosuid,noexec "/dev/$efi" "$esp" || fail 'Cannot enable EFI writes.'
+check
+[ -n "$mapped" ] || [ "$(findfs "UUID=$uuid")" = "$device" ] || fail 'Unexpected system UUID.'
+# Never copy the writable live overlay, credentials, or temporary files.
+[ -x /live/base/bin/workspace ] || fail 'System image unavailable.'
+cp -a /live/base/. "$root/" || fail 'Cannot copy system image.'
+mkdir "$root/home/$user"
+chown 1000:1000 "$root/home/$user"
+chmod 700 "$root/home/$user"
+echo "$user:x:1000:1000:Bypasser user:/home/$user:/bin/workspace" >> "$root/etc/passwd"
+echo "$user:!:0:0:99999:7:::" >> "$root/etc/shadow"
+printf '%s:%s\n' "$user" "$password" | chpasswd -R "$root" -c sha512
+unset password repeat
+grep -q "^$user:"'\$6\$' "$root/etc/shadow" || fail 'Password setup failed.'
+chmod 600 "$root/etc/shadow"
+# Keep a clean copy outside all user homes for offline system resets.
+mkdir -m 700 "$root/.factory"
+cp /live/system.sfs "$root/.factory/system.sfs" || fail 'Cannot save factory image.'
+sha256sum /live/system.sfs | awk '{print $1}' > "$root/.factory/sha256"
+chmod 600 "$root/.factory/system.sfs" "$root/.factory/sha256"
+touch "$root/etc/factory-available" "$root/etc/installed"
+mkdir -p "$esp/EFI/BOOT"
+cp /live/linux /live/root.gz "$esp/EFI/BOOT/"
+cat > "$esp/EFI/BOOT/$config" <<CFG
+set default=0
+set timeout=4
+menuentry 'Bypasser | Desktop' {
+    linux /EFI/BOOT/linux quiet bypasser.root=$uuid$crypto bypasser.desktop=1
+    initrd /EFI/BOOT/root.gz
+}
+menuentry 'Bypasser | Recovery console' {
+    linux /EFI/BOOT/linux quiet bypasser.root=$uuid$crypto bypasser.recovery=1
+    initrd /EFI/BOOT/root.gz
+}
+CFG
+if [ -f "$root/etc/bypasser-dual-root" ]; then
+    revision=$(cat "$root/etc/bypasser-dual-root")
+    [ -s "$root/etc/bypasser/release.pub" ] || fail 'Missing trusted release key.'
+    mkdir "$root/accounts"
+    chmod 755 "$root/accounts"
+    for name in passwd shadow; do
+        mv "$root/etc/$name" "$root/accounts/$name"
+        ln -s "/accounts/$name" "$root/etc/$name"
+    done
+    cp "$root/usr/lib/bypasser/slot-gate" "$root/bin/gate"
+    # No user-provided paths or release keys. The live helper writes only
+    # inside the newly installed root; do not open a disk on its behalf.
+    /usr/bin/python3 -I /live/base/usr/lib/bypasser/installed_slots.py init "$revision" "$root" || fail 'Slot provisioning failed.'
+    rm "$root/etc/factory-available"
+    touch "$root/etc/bypasser-slot-host"
+    if [ -n "$crypto" ]; then
+        # Keep both the slot choice and all downloaded images inside LUKS.
+        # The one shared EFI boot pair must be compatible with both roots.
+        (cd /live && sha256sum linux root.gz) > "$root/boot-state/private/shared.sha256"
+        chmod 600 "$root/boot-state/private/shared.sha256"
+        sed -i 's/bypasser.desktop=1/bypasser.desktop=1 bypasser.shared=1/' "$esp/EFI/BOOT/$config"
+    else
+        sed "s/SYSTEM_UUID/$uuid/g" "$root/usr/lib/bypasser/installed-grub.cfg" > "$esp/EFI/BOOT/$config"
+    fi
+fi
+cp /live/BOOTX64.EFI "$esp/EFI/BOOT/"
+sync
+umount "$esp"; umount "$root"
+message 'Installed' 'Power off, remove live media and boot UEFI.'

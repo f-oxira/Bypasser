@@ -1,0 +1,11 @@
+<label for="text">Text</label><textarea id="text" maxlength="100000" rows="8" spellcheck="false" placeholder="Type or paste text here…"></textarea>
+<style>textarea{box-sizing:border-box;font:inherit;color:white;background:#242428;border:1px solid #414148;border-radius:12px;padding:14px;width:100%;resize:vertical;margin:8px 0}output{font-size:24px;text-align:left;white-space:pre-line}</style>
+<output></output><button>Clear text</button><small>Local only. Reading time assumes 200 words per minute. Words are separated by whitespace.</small>
+<script>
+const text=document.querySelector('textarea');
+function count(){
+ const value=text.value,n=(value.match(/\S+/gu)||[]).length;
+ document.querySelector('output').value=`Words: ${n}\nCharacters: ${Array.from(value).length}\nLines: ${value?value.split('\n').length:0}\nReading time: ${Math.ceil(n/200)} min`;
+}
+text.oninput=count;document.querySelector('button').onclick=()=>{text.value='';count();text.focus()};count();
+</script>

@@ -1,0 +1,27 @@
+# One atomic transaction; the base OS owns the ruleset.
+flush ruleset
+table inet bypasser {
+    set blocked4 { type ipv4_addr; size 256; }
+    set blocked6 { type ipv6_addr; size 256; }
+    chain output {
+        type filter hook output priority filter; policy accept;
+        ip daddr @blocked4 drop
+        ip6 daddr @blocked6 drop
+    }
+    chain input {
+        type filter hook input priority filter; policy drop;
+        iifname "lo" accept
+        ct state invalid drop
+        ct state established,related accept
+        # DNS-SD legacy unicast responses to Printer Manager only.
+        ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } udp sport 5353 udp dport 55353 accept
+        udp sport 67 udp dport 68 accept
+        ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
+        icmp type { destination-unreachable, time-exceeded, parameter-problem } accept
+        icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } accept
+        ip6 hoplimit 255 icmpv6 type { nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept
+    }
+    chain forward {
+        type filter hook forward priority filter; policy drop;
+    }
+}

@@ -1,0 +1,15 @@
+<label>From<input id="start" type="date" required></label>
+<label>To<input id="end" type="date" required></label>
+<button>Start today</button><output></output><small>Calendar days between dates, excluding the starting date. Earlier end dates give negative results.</small>
+<script>
+const first=document.querySelector('#start'),last=document.querySelector('#end');
+function today(){
+ const now=new Date();first.valueAsNumber=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate());update();
+}
+function update(){
+ const days=(last.valueAsNumber-first.valueAsNumber)/86400000;
+ document.querySelector('output').value=Number.isFinite(days)?days+(Math.abs(days)===1?' day':' days'):'Select two dates';
+}
+first.oninput=last.oninput=update;document.querySelector('button').onclick=today;
+today();last.valueAsNumber=first.valueAsNumber+7*86400000;update();
+</script>

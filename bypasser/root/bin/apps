@@ -1,0 +1,79 @@
+#!/bin/sh
+# Console applications run as the signed-in user, even on live media.
+export VLC_PLUGIN_PATH=/usr/lib/x86_64-linux-gnu/vlc/plugins
+export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+cd "$HOME" || exit 1
+mkdir -p Downloads
+if [ -z "${BYPASSER_A2DP:-}" ] && { [ "$1" = audio ] || [ "$1" = V ] || [ "$1" = 0 ]; }; then
+    export ALSA_CONFIG_PATH=/usr/share/bypasser/volume.conf BYPASSER_GAIN="$HOME/.volume-vlc"
+    (umask 077; touch "$BYPASSER_GAIN")
+fi
+case "$1" in
+
+    R) less <&3 ;;
+    B) links /proc/self/fd/3 ;;
+    P) exec /usr/bin/python3 -I /usr/lib/bypasser/tools.py "PDF Reader" ;;
+    D|A)
+        # ZIP-based office documents: plain text preview, not a layout editor.
+        tmp=$(mktemp) || exit 1
+        trap 'rm -f "$tmp"' EXIT
+        cat <&3 > "$tmp" || exit 1
+        if [ "$1" = A ]; then
+            7zz l -- "$tmp" | less
+        else
+            7zz e -so -- "$tmp" word/document.xml content.xml 'ppt/slides/slide*.xml' xl/sharedStrings.xml 'xl/worksheets/sheet*.xml' |
+            sed 's/<[^>]*>/ /g' | less
+        fi ;;
+    audio) exec vlc --no-video --ignore-config --no-plugins-cache --no-media-library -I dummy --aout=alsa --play-and-exit fd://3 ;;
+    V) vlc --avcodec-hw=any --ignore-config --no-plugins-cache --no-media-library -I dummy --vout=fb --no-fb-tty --aout=alsa --play-and-exit fd://3 ;;
+
+    '~') case "$2" in
+             Gmail) exec /bin/graphical-app gmail ;;
+             'Password Manager') exec /bin/graphical-app passwords ;;
+             'Remote Desktop')
+                 mode=access
+                 while :; do
+                     key=$(/bin/desk --prompt manage 'Tools: Remote Desktop' Open "Google web / native TigerVNC
+Mode: $mode
+Previous / Next changes mode.
+Outgoing connections only." 3>&-) || exit 0
+                     case "$key" in
+                         s) export BYPASSER_REMOTE_MODE="$mode"; exec /bin/graphical-app remote ;;
+                         '<'|'>') case "$mode" in access) mode=support ;; support) mode=native ;; *) mode=access ;; esac ;;
+                     esac
+                 done ;;
+             *) exit 1 ;;
+         esac ;;
+    '^') exec /usr/bin/python3 -I /usr/lib/bypasser/tools.py "$2" ;;
+    T) exec shield gui ;;
+    Z) exec update-manager ;;
+    K) exec bpm gui ;;
+    G) shift; exec /bin/graphical-app installed "$@" ;;
+    %) exec /bin/graphical-app notion ;;
+    @) exec /bin/prismlauncher ;;
+    ! ) exec /bin/discord ;;
+    8) exec /bin/graphical-app brave ;;
+    9)
+        echo '7-Zip | [L]ist  [T]est  [X]tract  [A]dd to archive'
+        IFS= read -r op || exit 1
+        printf 'Archive path: '; IFS= read -r archive || exit 1
+        [ -n "$archive" ] || exit 1
+        case "$archive" in /*) ;; *) archive=$HOME/$archive;; esac
+        case "$op" in
+            l|L) 7zz l -- "$archive" ;;
+            t|T) 7zz t -- "$archive" ;;
+            x|X) 7zz x -aos "-o$archive.extracted" -- "$archive" ;;
+            a|A) printf 'File or folder: '; IFS= read -r item || exit 1
+                 [ -n "$item" ] || exit 1
+                 7zz a -spd -- "$archive" "$item" ;;
+        esac ;;
+    0)
+        printf 'VLC | Local media file (Ctrl+C stops playback): '
+        IFS= read -r media || exit 1
+        case "$media" in /*) ;; *) media=$HOME/$media;; esac
+        if [ -f "$media" ]; then
+            vlc --avcodec-hw=any --ignore-config --no-plugins-cache --no-media-library -I dummy --vout=fb --no-fb-tty --aout=alsa --play-and-exit -- "$media"
+        else echo 'File not found'; fi ;;
+    *) exit 1 ;;
+esac
+echo 'Enter to return'; read -r key

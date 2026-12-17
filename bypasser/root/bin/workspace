@@ -1,0 +1,54 @@
+#!/bin/sh
+export SHELL=/bin/sh TERM=linux PATH=/bin:/sbin:/usr/bin:/usr/sbin
+cd "$HOME" || exit 1
+if [ -f /etc/installed ] && [ -f /run/recovery-mode ]; then
+    umask 077
+    echo 'Bypasser recovery | signed-in user console'
+    echo 'Automatic Wi-Fi, app updates and desktop startup are paused.'
+    echo 'system-manager                Show OS and disk details'
+    echo 'recover-desktop list          List saved desktop settings'
+    echo 'recover-desktop reset         Back up settings and restore defaults'
+    echo 'recover-desktop restore NAME  Restore a previous snapshot'
+    echo 'exit                          Sign out, then type poweroff'
+    exec sh -i 3>&-
+fi
+mkdir -p Documents Downloads Pictures Videos
+if [ -f /etc/installed ]; then
+    # Seed once; removing Calculator must persist across sign-ins.
+    if [ ! -e .local/share/bpm/.seeded ] && [ -f /usr/share/bpm/index.json ]; then
+        /bin/bpm install calculator /usr/share/bpm/index.json 3>&- </dev/null >/dev/null 2>&1 && touch .local/share/bpm/.seeded
+    fi
+    if [ -x /usr/bin/python3 ] && [ -f /usr/lib/bypasser/tools.py ]; then
+        /usr/bin/python3 -I /usr/lib/bypasser/tools.py --worker 3>&- </dev/null >/dev/null 2>&1 &
+    fi
+fi
+if [ -f /etc/installed ] && [ -f .local/share/bypasser-shield/watch ]; then
+    /bin/shield watch 3>&- </dev/null >/dev/null 2>&1 &
+fi
+if [ -f /etc/installed ] && [ -f .local/share/bypasser-shield/automatic ]; then
+    /bin/shield auto 3>&- </dev/null >/dev/null 2>&1 &
+fi
+if [ -f /etc/installed ] && [ -f .local/share/bypasser-updates/mode ] && [ ! -e .local/share/system-tools/pause3 ]; then
+    timeout 3600 /bin/bypass-update auto 3>&- </dev/null >/dev/null 2>&1 &
+fi
+if [ -f /etc/installed ] && [ -f .local/share/bpm/.github-notify ] && [ ! -e .local/share/system-tools/pause4 ]; then
+    timeout 120 /bin/update-manager --auto 3>&- </dev/null >/dev/null 2>&1 &
+fi
+# Only explicitly subscribed packages contact their configured publisher.
+if [ -f /etc/installed ] && [ -d .local/share/bpm/.automatic ] && [ ! -e .local/share/system-tools/pause2 ]; then
+    timeout 120 /bin/bpm sync 3>&- </dev/null >/dev/null 2>&1 &
+fi
+if grep -qw 'bypasser.desktop=1' /proc/cmdline; then
+    while :; do
+        if ! choice=$(desk); then
+            [ -z "${BYPASSER_GATE:-}" ] || exit 1
+            break
+        fi
+        case "$choice" in
+            4) [ -f /etc/installed ] && exit 0; poweroff; sleep 5 ;;
+            *) break ;;
+        esac
+    done
+fi
+echo 'Bypasser | console | exit to leave'
+exec sh -i 3>&-

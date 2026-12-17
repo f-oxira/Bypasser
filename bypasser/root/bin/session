@@ -1,0 +1,25 @@
+#!/bin/sh
+export TERM=linux PATH=/bin:/sbin:/usr/bin:/usr/sbin
+if [ -f /live/linux ]; then
+    export HOME=/root
+    exec /bin/workspace
+fi
+trap '' INT TSTP QUIT
+if [ ! -f /run/recovery-mode ] && grep -qw 'bypasser.desktop=1' /proc/cmdline; then
+    while :; do
+        /bin/gate
+        case $? in
+            77) break ;;
+            0) continue ;;
+            *) sleep 3 ;;
+        esac
+    done
+fi
+while :; do
+    echo 'Bypasser | Enter to sign in, or type poweroff:'
+    read -r request || exit 1
+    if [ "$request" = poweroff ]; then poweroff; sleep 5; continue; fi
+    (trap - INT QUIT TSTP; exec login) && continue
+    echo 'Sign-in paused for 30 seconds.'
+    sleep 30
+done

@@ -1,0 +1,163 @@
+#!/bin/sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+# Discover optical and USB-written ISO media, never a plain writable filesystem.
+find_media() {
+    for attempt in $(seq 20); do
+        for dev in /dev/sr* /dev/sd* /dev/vd* /dev/nvme*n* /dev/mmcblk*; do
+            [ -b "$dev" ] || continue
+            mount -t iso9660 -o ro,nodev,nosuid,noexec "$dev" /media 2>/dev/null || continue
+            if [ -f /media/live/system.sfs ]; then
+                echo 'Bypasser | Checking live system integrity...'
+                if (cd /media/live && sha256sum -c /live.sha256); then return 0; fi
+                umount /media
+                return 1
+            fi
+            umount /media || return 1
+        done
+        sleep 1
+    done
+    return 1
+}
+# Keep the compressed base read-only. Runtime writes go only to tmpfs.
+live_boot() {
+    find_media || return 1
+    mount -t squashfs -o ro,loop /media/live/system.sfs /base || return 1
+    mount -t tmpfs -o mode=0700 tmpfs /cow || return 1
+    mkdir /cow/upper /cow/work || return 1
+    mount -t overlay -o lowerdir=/base,upperdir=/cow/upper,workdir=/cow/work overlay /mnt || return 1
+    mount -o bind /media/live /mnt/live || return 1
+    mount -o bind /base /mnt/live/base || return 1
+    for fs in dev sys proc; do mount -o bind /$fs /mnt/$fs || return 1; done
+    # A chroot cannot create unprivileged user namespaces. Make the live
+    # overlay the namespace root so bubblewrap can keep app isolation on.
+    exec switch_root /mnt /sbin/init
+}
+if [ -f /live.sha256 ]; then
+    live_boot
+    echo 'Live system could not mount. Check boot media.'
+    while :; do sleep 60; done
+fi
+# Owner-signed UKIs require active firmware enforcement before any disk
+# passphrase is requested. Missing, malformed or setup-mode flags fail closed.
+uuid=
+kernel=
+image=
+luks=
+for word in $(cat /proc/cmdline); do
+    case $word in
+        bypasser.root=*) uuid=${word#*=};;
+        bypasser.kernel=A|bypasser.kernel=B) kernel=${word#*=};;
+        bypasser.shared=1) kernel=shared;;
+        bypasser.image=*) image=${word#*=};;
+        bypasser.luks=*) luks=${word#*=};;
+        bypasser.secure=1)
+            if ! /bin/firmware-state; then
+                echo 'Secure Boot unavailable. System locked.'
+                while :; do sleep 60; done
+            fi;;
+    esac
+done
+# Keep the original installation intact. Never silently return to a retired
+# account database if a committed reset cannot be mounted.
+factory_boot() {
+    mount -o move /mnt /media || return 1
+    factory=/media/.factory
+    marker=$factory/active
+    if [ -f "$factory/pending" ]; then marker=$factory/pending; fi
+    generation=$(cat "$marker") || return 1
+    case "$generation" in reset-*) ;; *) return 1;; esac
+    token=${generation#reset-}
+    case "$token" in *[!0-9a-f]*) return 1;; esac
+    [ "${#token}" = 32 ] || return 1
+    echo 'Bypasser | Checking factory system...'
+    (cd "$factory" && sha256sum -c /factory.sha256) || return 1
+    mount -t squashfs -o ro,loop "$factory/system.sfs" /base || return 1
+    layer=$factory/$generation
+    mount -t overlay -o "lowerdir=/base,upperdir=$layer/upper,workdir=$layer/work" overlay /mnt || return 1
+    [ -f /mnt/etc/factory-reset ] && [ -x /mnt/sbin/init ] || return 1
+    mount -o bind "$factory" /mnt/.factory || return 1
+    if [ "$marker" = "$factory/pending" ]; then
+        /bin/busybox mv -f "$marker" "$factory/active" || return 1
+        /bin/busybox sync || return 1
+    fi
+}
+# New plaintext installations may opt into fixed A/B image storage. The
+# original system's selector is used before any downloaded root is mounted.
+slot_boot() {
+    [ -f /mnt/etc/bypasser-slot-host ] || return 1
+    if [ "$kernel" = shared ]; then
+        [ -n "$luks" ] && [ -s /mnt/boot-state/private/shared.sha256 ] || return 1
+    else
+        [ -z "$luks" ] && [ ! -e /mnt/boot-state/private/shared.sha256 ] || return 1
+    fi
+    for fs in dev proc sys; do mount -o bind /$fs /mnt/$fs || return 1; done
+    chosen=$(chroot /mnt /usr/bin/python3 -I /usr/lib/bypasser/installed_slots.py boot "$kernel") || return 1
+    for fs in dev proc sys; do umount /mnt/$fs || return 1; done
+    # Never pair an older kernel with a newly reused A or B label.
+    if [ "$kernel" = shared ]; then
+        kernel=${chosen%%-*}
+    else
+        [ "$chosen" = "$image" ] || return 1
+    fi
+    if [ "$chosen" != original ]; then
+        case "$chosen" in A-*|B-*) ;; *) return 1;; esac
+        revision=${chosen#*-}
+        case "$revision" in *[!0-9a-f]*) return 1;; esac
+        [ "${#revision}" = 40 ] && [ "${chosen%%-*}" = "$kernel" ] || return 1
+        mount -o move /mnt /media || return 1
+        private=/media/boot-state/private
+        layer=$private/layer-$chosen
+        mount -t squashfs -o ro,loop "$private/$chosen/payload/system.sfs" /base || return 1
+        mount -t overlay -o "lowerdir=/base,upperdir=$layer/upper,workdir=$layer/work" overlay /mnt || return 1
+        mkdir -p /mnt/boot-state /mnt/accounts /mnt/etc/bypasser || return 1
+        for dir in boot-state accounts home; do mount -o bind /media/$dir /mnt/$dir || return 1; done
+        for name in passwd shadow; do /bin/busybox ln -sf /accounts/$name /mnt/etc/$name || return 1; done
+        /bin/busybox cp /mnt/usr/lib/bypasser/slot-gate /mnt/bin/gate || return 1
+        /bin/busybox cp /media/etc/bypasser/release.pub /mnt/etc/bypasser/release.pub || return 1
+        /bin/busybox touch /mnt/etc/installed /mnt/etc/bypasser-slot-host || return 1
+    fi
+    /bin/busybox cp /mnt/boot-state/private/running.json /mnt/etc/bypasser-running-slot || return 1
+    /bin/busybox cp /mnt/boot-state/private/map.json /mnt/etc/bypasser-slot-map || return 1
+}
+if [ -n "$uuid" ]; then
+    for i in $(seq 20); do
+        if [ -n "$luks" ]; then
+            for part in /sys/class/block/*/partition; do
+                [ -f "$part" ] || continue
+                disk=${part%/partition}
+                disk=/dev/${disk##*/}
+                [ "$(cryptsetup luksUUID "$disk" 2>/dev/null)" = "$luks" ] || continue
+                echo 'Bypasser | Unlock encrypted system disk'
+                cryptsetup open --type luks2 --tries 3 "$disk" bypasser-root </dev/console >/dev/console 2>&1 || break 2
+                candidate=/dev/mapper/bypasser-root
+                case $(blkid "$candidate") in
+                    *" UUID=\"$uuid\""*) device=$candidate;;
+                esac
+                break 2
+            done
+        else
+            device=$(findfs "UUID=$uuid" 2>/dev/null) && break
+        fi
+        sleep 1
+    done
+    if [ -b "$device" ] && mount -t ext4 "$device" /mnt && [ -f /mnt/etc/installed ]; then
+        if [ -n "$kernel" ]; then
+            if ! slot_boot; then
+                echo 'System slot unavailable. Restart for fallback or use recovery.'
+                while :; do sleep 60; done
+            fi
+        elif [ -f /mnt/.factory/pending ] || [ -f /mnt/.factory/active ]; then
+            if ! factory_boot; then
+                echo 'Factory system unavailable. Boot live media for recovery.'
+                while :; do sleep 60; done
+            fi
+        fi
+        for fs in dev sys proc; do mount -o move /$fs /mnt/$fs || exit 1; done
+        exec switch_root /mnt /sbin/init
+    fi
+fi
+echo 'Installed system unavailable. Boot live media to recover.'
+while :; do sleep 60; done

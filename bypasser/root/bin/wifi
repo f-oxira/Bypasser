@@ -1,0 +1,6 @@
+#!/bin/sh
+if [ ! -f /run/firewall-ready ]; then
+    echo 'Firewall unavailable. Networking disabled.' >&2
+    exit 1
+fi
+exec /usr/bin/python3 -I /usr/lib/bypasser/wifi.py "$@"

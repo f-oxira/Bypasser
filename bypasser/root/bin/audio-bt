@@ -1,0 +1,31 @@
+#!/bin/sh
+# Only expose A2DP playback endpoints, never microphones or incoming streams.
+set -eu
+export DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/bypasser-bt/bus
+cli() { timeout 3 /usr/bin/bluealsa-cli "$@"; }
+paths=$(cli list-pcms | grep -E '^/org/bluealsa/hci[0-9]+/dev_([A-Fa-f0-9]{2}_){5}[A-Fa-f0-9]{2}/a2dpsrc/sink$') || exit 1
+pcm=
+for path in $paths; do
+    address=${path#*/dev_}; address=$(echo "${address%%/*}" | tr '_' ':')
+    if [ "$1" = list ]; then echo "BT:$address"; continue; fi
+    if [ "$address" = "${BYPASSER_A2DP:-}" ]; then pcm=$path; break; fi
+done
+[ "$1" != list ] || exit 0
+[ -n "$pcm" ] || exit 1
+level=$(cli volume "$pcm" | awk '/^Volume:/ {print $NF}')
+case $level in ''|*[!0-9]*) exit 1;; esac
+[ "$level" -le 127 ] || exit 1
+case "$1" in
+    up|down)
+        if [ "$1" = up ]; then level=$((level+6)); else level=$((level-6)); fi
+        [ "$level" -ge 0 ] || level=0
+        [ "$level" -le 127 ] || level=127
+        cli volume "$pcm" "$level" >/dev/null ;;
+    mute) cli mute "$pcm" on >/dev/null ;;
+    unmute) cli mute "$pcm" off >/dev/null ;;
+    read) ;;
+    *) exit 1 ;;
+esac
+state=$(cli mute "$pcm" | awk '/^Muted:/ {print /true/?0:1}')
+[ -n "$state" ] || exit 1
+echo "$(((level*100+63)/127)) $state"

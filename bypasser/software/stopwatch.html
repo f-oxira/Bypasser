@@ -1,0 +1,26 @@
+<output>00:00.00</output><div><button id="toggle">Start</button><button id="lap" disabled>Lap</button><button id="reset">Reset</button></div>
+<small>Newest laps first. Keeps the last 50 laps until you reset or close this window.</small><ol></ol>
+<style>output,li{font-variant-numeric:tabular-nums}li{color:#ddd;padding:10px;border-bottom:1px solid #333}button:disabled{opacity:.45}#reset{background:#303036}</style>
+<script>
+const toggle=document.querySelector('#toggle'),lap=document.querySelector('#lap'),list=document.querySelector('ol');
+let started=null,elapsed=0,previous=0,num=0,frame;
+const total=()=>elapsed+(started===null?0:performance.now()-started);
+function format(ms){
+ const cs=Math.floor(ms/10),pad=n=>String(n).padStart(2,'0');
+ return pad(Math.floor(cs/6000))+':'+pad(Math.floor(cs/100)%60)+'.'+pad(cs%100);
+}
+function render(){document.querySelector('output').value=format(total());if(started!==null)frame=requestAnimationFrame(render)}
+toggle.onclick=()=>{
+ if(started===null){started=performance.now();toggle.textContent='Pause'}
+ else{elapsed=total();started=null;cancelAnimationFrame(frame);toggle.textContent='Resume'}
+ lap.disabled=started===null;render();
+};
+lap.onclick=()=>{
+ const now=total(),row=document.createElement('li');row.value=++num;
+ row.textContent=format(now)+'   +'+format(now-previous);previous=now;list.prepend(row);
+ if(list.children.length>50)list.lastElementChild.remove();
+};
+document.querySelector('#reset').onclick=()=>{
+ cancelAnimationFrame(frame);started=null;previous=elapsed=num=0;toggle.textContent='Start';lap.disabled=true;list.replaceChildren();render();
+};
+</script>

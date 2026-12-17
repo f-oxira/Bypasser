@@ -1,0 +1,59 @@
+#!/bin/sh
+# BusyBox udhcpc event hook. Ignore text options and validate network data.
+set -efu
+state=/run/bypasser-wired
+[ -f "$state/device" ] && [ "${interface:-}" = "$(cat "$state/device")" ] || exit 1
+ipv4() {
+    case $1 in ''|*[!0-9.]*) return 1;; esac
+    echo "$1" | awk -F. 'NF != 4 {exit 1} {for(i=1;i<=4;i++) if(!length($i) || length($i)>3 || $i>255) exit 1}'
+}
+clear_lease() {
+    if [ -f "$state/gateway" ]; then
+        ip route del default via "$(cat "$state/gateway")" dev "$interface" || :
+    fi
+    if [ -f "$state/address" ]; then
+        ip addr del "$(cat "$state/address")" dev "$interface" || :
+    fi
+    if [ -f "$state/dns" ] && cmp -s "$state/dns" /etc/resolv.conf; then
+        if [ -f "$state/original" ]; then cp -p "$state/original" /etc/resolv.conf
+        else rm -f /etc/resolv.conf; fi
+    fi
+    rm -f "$state/address" "$state/gateway" "$state/dns" "$state/ready"
+}
+case ${1:-} in
+    deconfig) clear_lease; exit 0;;
+    bound|renew) ;;
+    *) exit 0;;
+esac
+ipv4 "${ip:-}" || exit 1
+case ${mask:-} in ''|*[!0-9]*) exit 1;; esac
+[ "$mask" -ge 1 ] && [ "$mask" -le 32 ] || exit 1
+set -- ${router:-}
+gateway=${1:-}
+[ -z "$gateway" ] || ipv4 "$gateway" || exit 1
+: > "$state/newdns"
+for server in ${dns:-}; do
+    ipv4 "$server" || continue
+    echo "nameserver $server" >> "$state/newdns"
+done
+address=$ip/$mask
+if [ -f "$state/ready" ] && [ "$address" = "$(cat "$state/address")" ] &&
+   [ "$gateway" = "$(cat "$state/gateway" 2>/dev/null || :)" ] && cmp -s "$state/dns" "$state/newdns"; then
+    exit 0
+fi
+clear_lease
+trap 'clear_lease' EXIT
+ip addr add "$address" dev "$interface"
+echo "$address" > "$state/address"
+if [ -n "$gateway" ]; then
+    ip route add default via "$gateway" dev "$interface"
+    echo "$gateway" > "$state/gateway"
+fi
+mv "$state/newdns" "$state/dns"
+if [ -s "$state/dns" ]; then
+    # Wi-Fi keeps a private umask for keys, but apps need resolver access.
+    cp "$state/dns" /etc/resolv.conf
+    chmod 644 /etc/resolv.conf
+fi
+touch "$state/ready"
+trap - EXIT

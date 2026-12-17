@@ -1,0 +1,83 @@
+#define GATE_FIXTURE 1
+#define sethostname mock_hostname
+#define main gate_main
+#include "../gate.c"
+#undef main
+#include <assert.h>
+#include <pty.h>
+
+int mock_hostname(const char *name,size_t n)
+{
+    return n==6 && !memcmp(name,"lab-23",6)?0:-1;
+}
+
+int main(int argc,char **argv)
+{
+    assert(argc==2);
+    int master,slave;
+    assert(openpty(&master,&slave,NULL,NULL,NULL)==0);
+    assert(dup2(slave,0)==0);
+    close(slave);
+    assert(!chroot(argv[1]) && !chdir("/") && account());
+    assert(attempt("wrong",100)==2);
+    assert(attempt("wrong",102)==2);
+    assert(attempt("wrong",104)==30);
+    assert(attempt("Test pass 1234",130)==4);
+    assert(!attempt("Test pass 1234",134));
+    assert(!blocked && !failures);
+    const char bad[]="\0PTest pass 1234\0short";
+    const char change[]="\0PTest pass 1234\0New pass 98765";
+    const char back[]="\0PNew pass 98765\0Test pass 1234";
+    assert(change_password(bad,sizeof bad,135)==1);
+    assert(!change_password(change,sizeof change,135));
+    assert(!verify("Test pass 1234") && verify("New pass 98765"));
+    assert(change_password(change,sizeof change,136)==2);
+    assert(change_password(back,sizeof back,137)==1);
+    assert(!change_password(back,sizeof back,138));
+    struct stat info;
+    assert(!stat("/etc/shadow",&info) && (info.st_mode&0777)==0600);
+    const char enroll[]="\0RTest pass 1234\0" "0123456789abcdef0123456789abcdef";
+    const char recover[]="\0Q0123456789abcdef0123456789abcdef\0Recovered pass 42";
+    assert(!change_password(enroll,sizeof enroll,140));
+    assert(!stat(RECOVERY,&info) && (info.st_mode&0777)==0600);
+    assert(!change_password(recover,sizeof recover,141));
+    assert(verify("Recovered pass 42") && !verify("Test pass 1234"));
+    assert(change_password(recover,sizeof recover,142)==2 && access(RECOVERY,F_OK)!=0);
+    assert(replace_password("Test pass 1234"));
+    assert(!attempt("Test pass 1234",145));
+    const char malformed[]="\0JNTest pass 1234\0extra";
+    const char wrong[]="\0JNwrong";
+    assert(profile_request(malformed,sizeof malformed,146)==1);
+    assert(!failures);
+    assert(profile_request(wrong,sizeof wrong,146)==1 && failures==1);
+    assert(!attempt("Test pass 1234",150));
+    assert(!change_password(enroll,sizeof enroll,151));
+    const char add[]="\0ATest pass 1234\0sam\0Other pass 123";
+    assert(!add_user(add,sizeof add,152));
+    assert(add_user(add,sizeof add,153));
+    assert(next_account() && seat_uid==1001 && verify("Other pass 123"));
+    assert(!verify("Test pass 1234") && !consume_recovery("0123456789abcdef0123456789abcdef"));
+    assert(add_user(add,sizeof add,154) && profile_request(wrong,sizeof wrong,155));
+    assert(!stat(home,&info) && info.st_uid==1001 && !(info.st_mode&077));
+    assert(next_account() && seat_uid==1000);
+    assert(desktop_ready());
+    assert(!close(creat("/run/startup-complete",0600)) && desktop_ready());
+    assert(!close(creat("/run/firewall-ready",0600)) && desktop_ready());
+    assert(!close(creat("/run/table-present",0600)));
+    assert(!close(creat("/run/recovery-mode",0600)) && desktop_ready());
+    assert(!unlink("/run/recovery-mode") && access("/run/desktop-ready",F_OK));
+    alarm(15);
+    assert(!gate_main());
+    assert(!access("/run/desktop-ready",F_OK));
+    FILE *host=fopen("/etc/hostname","r");
+    char line[64]; assert(host && fgets(line,sizeof line,host) && !strcmp(line,"lab-23\n"));
+    fclose(host);
+    assert(!access("/home/alex/resumed",F_OK));
+    assert(!access("/run/wifi.called",F_OK) && !access("/run/bluetooth.called",F_OK));
+    assert(next_account() && seat_uid==1001);
+    assert(!session(false));
+    assert(!access("/home/sam/resumed",F_OK));
+    assert(access("/etc/bypasser-clock",F_OK) && access("/etc/shield-guard",F_OK));
+    puts("Standard seat isolation and owner-only controls passed.");
+    puts("Sign-in, throttling, radio handoff, UID drop, wrong-password lock and settings resume passed.");
+}

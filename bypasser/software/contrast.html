@@ -1,0 +1,20 @@
+<div><label>Text<input id="fg" type="color" value="#ffffff"></label><label>Background<input id="bg" type="color" value="#b71027"></label></div>
+<style>label{flex:1}input[type=color]{height:66px;padding:6px}#sample{padding:28px;border-radius:12px;font-size:24px}</style>
+<p id="sample">The quick brown fox jumps over the lazy dog.</p>
+<output id="ratio"></output><p id="grade" aria-live="polite"></p>
+<button id="swap">Swap colours</button><small>WCAG contrast for normal-size text. AA requires 4.5:1 and AAA requires 7:1.</small>
+<script>
+const fg=document.querySelector('#fg'), bg=document.querySelector('#bg');
+function luminance(hex){
+ const channels=hex.slice(1).match(/../g).map(s=>parseInt(s,16)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);
+ return channels[0]*.2126+channels[1]*.7152+channels[2]*.0722;
+}
+function refresh(){
+ const a=luminance(fg.value),b=luminance(bg.value),n=(Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+ const sample=document.querySelector('#sample');sample.style.color=fg.value;sample.style.backgroundColor=bg.value;
+ document.querySelector('#ratio').value=n.toFixed(2)+':1';
+ document.querySelector('#grade').textContent=fg.value+' on '+bg.value+' · '+(n>=7?'AAA pass':n>=4.5?'AA pass':'Below AA');
+}
+fg.oninput=bg.oninput=refresh;
+document.querySelector('#swap').onclick=()=>{[fg.value,bg.value]=[bg.value,fg.value];refresh()};refresh();
+</script>

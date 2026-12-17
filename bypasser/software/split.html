@@ -1,0 +1,14 @@
+<label>Bill amount<input id="bill" type="number" min="0" max="1000000" step="0.01" required value="50"></label>
+<div><label>People<input id="people" type="number" min="1" max="1000" required value="3"></label><label>Tip (%)<input id="tip" type="number" min="0" max="100" step="0.01" required value="10"></label></div>
+<output></output><small>Shares include the tip. Any extra pennies are split between the first few people.</small>
+<style>output{white-space:pre-line;font-size:25px}</style>
+<script>
+const inputs=Array.from(document.querySelectorAll('input')),out=document.querySelector('output');
+function update(){
+ if(!inputs.every(i=>i.checkValidity())){out.value='Check the amounts';return}
+ const [bill,people,tip]=inputs.map(i=>i.valueAsNumber),pence=Math.round(bill*100),total=pence+Math.round(pence*Math.round(tip*100)/10000);
+ const share=Math.floor(total/people),extra=total%people,money=n=>(n/100).toFixed(2);
+ out.value=`Total ${money(total)}\n${people-extra} × ${money(share)}`+(extra?`\n${extra} × ${money(share+1)}`:'');
+}
+inputs.forEach(i=>i.oninput=update);update();
+</script>

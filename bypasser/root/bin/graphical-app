@@ -1,0 +1,36 @@
+#!/bin/sh
+# Isolated X server for the foreground graphical applications. No TCP listener.
+set -eu
+[ "$(id -u)" != 0 ] || { echo 'Launch graphical applications from Start, not a root shell.'; exit 1; }
+umask 077
+case "$1" in
+    brave|discord|gmail|notion|prism|remote) exec /usr/bin/python3 -I /usr/lib/bypasser/sessions.py "$1" ;;
+esac
+runtime=$(mktemp -d /tmp/graphical.XXXXXX)
+export XDG_RUNTIME_DIR="$runtime" DISPLAY=:12 XAUTHORITY="$runtime/auth"
+export XDG_SESSION_TYPE=x11 GDK_BACKEND=x11
+cleanup() {
+    if [ -n "${client:-}" ]; then kill "$client" 2>/dev/null || :; fi
+    if [ -n "${server:-}" ]; then kill "$server" 2>/dev/null || :; fi
+    rm -rf "$runtime"
+}
+trap cleanup EXIT
+trap 'exit 1' TERM INT HUP
+size=$(discord-display size)
+touch "$XAUTHORITY"
+xauth add "$DISPLAY" . "$(mcookie)"
+Xvfb "$DISPLAY" -screen 0 "$size" -nolisten tcp -auth "$XAUTHORITY" -noreset 3>&- &
+server=$!
+for i in $(seq 50); do
+    kill -0 "$server" || exit 1
+    [ -S /tmp/.X11-unix/X12 ] && break
+    sleep 0.1
+done
+export BYPASSER_AUDIO_APP="$1"
+case "$1" in
+    passwords) /bin/app-permissions "$1" --launch 3>&- & ;;
+    installed) shift; "$@" 3>&- & ;;
+    *) exit 1 ;;
+esac
+client=$!
+BYPASSER_CLIENT_PID=$client discord-display

@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+[ "$#" -eq 1 ] || { echo 'Usage: verify-release IMAGE' >&2; exit 2; }
+key=/etc/bypasser/release.pub
+[ -f "$key" ] || { echo 'No release verification key in this build.' >&2; exit 1; }
+exec /usr/bin/python3 -I /usr/lib/bypasser/sign.py verify "$key" release -- "$1"

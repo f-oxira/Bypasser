@@ -1,0 +1,82 @@
+#!/bin/sh
+ulimit -c 0
+for key in kernel/kptr_restrict:2 kernel/dmesg_restrict:1 kernel/randomize_va_space:2 fs/protected_symlinks:1 fs/protected_hardlinks:1; do
+    path=/proc/sys/${key%:*}
+    [ ! -w "$path" ] || echo "${key#*:}" > "$path"
+done
+if [ -d /sys/firmware/efi/efivars ]; then
+    mount -t efivarfs -o ro,nosuid,nodev,noexec efivarfs /sys/firmware/efi/efivars || :
+fi
+mkdir -p /dev/pts
+mount -t devpts devpts /dev/pts
+mkdir -p /dev/shm /tmp/.X11-unix
+mount -t tmpfs -o nosuid,nodev,mode=1777 tmpfs /dev/shm
+chmod 1777 /tmp /tmp/.X11-unix
+[ -s /etc/hostname ] && hostname "$(cat /etc/hostname)" || hostname bypasser
+startup_ok=yes
+if [ -f /etc/installed ]; then
+    if ! mount -t tmpfs -o nosuid,nodev tmpfs /run; then
+        startup_ok=no
+        echo 'Temporary runtime storage unavailable.' >&2
+    fi
+    rm -f /run/system-versions /run/slot-confirmed /run/desktop-ready /run/startup-complete
+fi
+if [ -f /live/linux ]; then
+    echo "live:x:1000:1000:Live:/home/live:/bin/false" >> /etc/passwd
+    mkdir -p /home/live
+    chown 1000:1000 /home/live
+    chmod 700 /home/live
+fi
+if [ -f /etc/installed ] && ! grep -qw 'bypasser.recovery=1' /proc/cmdline; then
+    if [ -e /home/.bypasser-profiles/pending ] && ! /usr/bin/python3 -I /usr/lib/bypasser/profile_switch.py apply; then
+        startup_ok=no
+        echo 'Profile switch not completed.' >&2
+    fi
+fi
+# Only enable managed networking after the input policy is installed.
+rm -f /run/firewall-ready
+if /bin/firewall reload; then
+    touch /run/firewall-ready
+else
+    echo 'Firewall failed: managed networking disabled.' >&2
+fi
+ip link set lo up
+for dev in /dev/fb0 /sys/class/backlight/*/brightness /dev/input/mice /dev/video[0-9]* /dev/dri/renderD[0-9]* /dev/snd/controlC* /dev/snd/pcm*p /dev/snd/pcm*c; do
+    [ -e "$dev" ] || continue
+    chgrp desktop "$dev" && chmod 660 "$dev"
+done
+# No suspend/shutdown handler: lid and power are inert by default.
+rm -f /run/desktop-keys
+mkfifo /run/desktop-keys && chgrp desktop /run/desktop-keys && chmod 660 /run/desktop-keys
+
+if [ -f /etc/installed ] && grep -qw 'bypasser.recovery=1' /proc/cmdline; then
+    touch /run/recovery-mode
+elif [ -f /run/firewall-ready ] && [ -d /etc/bypasser-wifi ]; then
+    /bin/wifi --auto </dev/null >/dev/null 2>&1 &
+fi
+# Installed, opt-in coarse time correction. Sleep without a Python process
+# between attempts; never block login on DNS, TLS or network availability.
+if [ -f /etc/installed ] && [ -f /run/firewall-ready ] && [ ! -f /run/recovery-mode ]; then
+    (
+        wait_ticks=0
+        while :; do
+            if [ ! -f /etc/bypasser-clock ]; then
+                wait_ticks=0
+            elif [ "$wait_ticks" -gt 0 ]; then
+                wait_ticks=$((wait_ticks - 1))
+            elif /usr/bin/python3 -I /usr/lib/bypasser/clock_sync.py; then
+                wait_ticks=719
+            else
+                wait_ticks=9
+            fi
+            sleep 30
+        done
+    ) </dev/null >/dev/null 2>&1 &
+fi
+if [ -f /etc/installed ] && [ -f /etc/shield-guard ] && [ ! -f /run/recovery-mode ]; then
+    /usr/bin/python3 -I /usr/lib/bypasser/exec_guard.py </dev/null >/dev/null 2>&1 &
+fi
+
+if [ "$startup_ok" = yes ] && [ -f /etc/installed ] && [ ! -f /run/recovery-mode ]; then
+    touch /run/startup-complete
+fi

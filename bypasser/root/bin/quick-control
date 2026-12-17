@@ -1,0 +1,58 @@
+#!/bin/sh
+# No privilege elevation: the console seat may access only its own devices.
+set -eu
+if [ "$1" = sound ] && [ -n "${BYPASSER_A2DP:-}" ]; then exec /bin/audio-bt "$2"; fi
+case "$1" in
+    sound|mic)
+        control=Master; channel=Playback
+        if [ "$1" = mic ]; then control=Capture; channel=Capture; fi
+        mixer() {
+            if [ -n "${ALSA_CARD:-}" ]; then
+                /usr/bin/amixer -c "$ALSA_CARD" "$@"
+            else
+                /usr/bin/amixer "$@"
+            fi
+        }
+        case "$2" in
+            up) mixer -q sset "$control" 5%+ ;;
+            down) mixer -q sset "$control" 5%- ;;
+            mute) mixer -q sset "$control" mute ;;
+            unmute) mixer -q sset "$control" unmute ;;
+            disable) mixer -q sset "$control" nocap ;;
+            enable) mixer -q sset "$control" cap ;;
+            read) ;;
+            *) exit 1 ;;
+        esac
+        mixer sget "$control" | awk -v channel="$channel" '
+            BEGIN {value=-1; state=-1}
+            /:/ && index($0,channel) && !/Limits:/ {
+                if (/\[on\]/) state=1
+                if (/\[off\]/ && state<0) state=0
+                for(i=1;i<=NF;i++) if ($i ~ /^\[[0-9]+%\]$/) {
+                    gsub(/[^0-9]/,"",$i); if (($i+0)>value) value=$i+0
+                }
+            }
+            END {print value,state}' ;;
+    light)
+        for dev in /sys/class/backlight/*; do
+            [ -w "$dev/brightness" ] || continue
+            max=$(cat "$dev/max_brightness"); value=$(cat "$dev/brightness")
+            [ "$max" -gt 0 ] || continue
+            step=$(((max+19)/20))
+            case "$2" in
+                up) value=$((value+step)) ;;
+                down) value=$((value-step)) ;;
+                read) ;;
+                *) exit 1 ;;
+            esac
+            if [ "$2" != read ]; then
+                [ "$value" -ge 1 ] || value=1
+                [ "$value" -le "$max" ] || value=$max
+                echo "$value" > "$dev/brightness"
+            fi
+            echo $((100*$(cat "$dev/brightness")/max))
+            exit 0
+        done
+        exit 1 ;;
+    *) exit 1 ;;
+esac

@@ -1,0 +1,253 @@
+import socket
+import sys
+import tempfile
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'root/usr/lib/bypasser'))
+from account import change
+from manager import report, secure_boot
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    assert secure_boot(root) == 'Unknown'
+    variables = root/'sys/firmware/efi/efivars'
+    variables.mkdir(parents=True)
+    for name, flag in [('SecureBoot',1),('SetupMode',0)]:
+        path = variables/(name+'-8be4df61-93ca-11d2-aa0d-00e098032b8c')
+        path.write_bytes(bytes(4)+bytes([flag]))
+    assert secure_boot(root) == 'Enabled'
+    path.write_bytes(bytes(4)+b'\x01')
+    assert secure_boot(root) == 'Disabled'
+    assert 'Not confirmed' in report('Security', root, root)[0]
+    assert 'No key' in report('Updates', root, root)[1]
+    assert 'Live session' in report('Storage', root, root)[0]
+    assert 'Kernel' in report('Drivers', root, root)[0]
+
+left,right=socket.socketpair(type=socket.SOCK_SEQPACKET)
+with left,right:
+    def show(title, message, info=False):
+        if info:
+            messages.append(title)
+        else:
+            return next(inputs)
+    messages=[]
+    inputs=iter([b'original test',b'different test',b'bad confirm'])
+    change(left,show)
+    assert messages==['Not changed']
+    right.send(b'\0')
+    inputs=iter([b'original test',b'different test',b'different test'])
+    change(left,show)
+    assert messages[-1]=='Password changed'
+    assert right.recv(132)==b'\0Poriginal test\0different test\0'
+print('Security status, system inventory and account change flow passed.')
+
+from recovery import recover
+with tempfile.TemporaryDirectory() as tmp:
+    home = Path(tmp)
+    prefs = home/'.bypasser-desktop'
+    notes = home/'Notes.txt'
+    notes.write_text('keep')
+    prefs.write_bytes(b'old')
+    saved = recover(home,'reset')
+    assert not prefs.exists() and saved in recover(home,'list')
+    prefs.write_bytes(b'new')
+    rollback = recover(home,'restore',saved)
+    assert prefs.read_bytes()==b'old' and notes.read_text()=='keep'
+    recover(home,'restore',rollback)
+    assert prefs.read_bytes()==b'new'
+    (home/'.bypasser-avatar').symlink_to(notes)
+    try:
+        recover(home,'reset')
+        assert False
+    except OSError:
+        assert notes.read_text()=='keep' and prefs.read_bytes()==b'new'
+print('Desktop recovery, rollback and symlink refusal passed.')
+
+from permissions import policy, sandbox
+with tempfile.TemporaryDirectory() as tmp:
+    home = Path(tmp).resolve()
+    assert policy(home,'brave')['downloads'] and not policy(home,'notion')['downloads']
+    for permission in ('network','playback','downloads'):
+        policy(home,'brave',permission,False)
+    args = sandbox(home,'brave',['/bin/true'],None)
+    assert '--share-net' not in args and '--dev-bind' not in args and '/home/app/Downloads' not in args
+    assert str(home) not in args and '/etc/shadow' not in args
+    assert policy(home,'discord')['network']
+    assert "/tmp/app-gain" not in args
+    playback=sandbox(home,"discord",["/bin/true"],None)
+    assert str(home/".volume-discord") in playback and "/tmp/app-gain" in playback
+    assert "/usr/share/bypasser/volume.conf" in playback
+    (home/'.local/share/bypasser-clients/notion').symlink_to(home)
+    try:
+        sandbox(home,'notion',['/bin/true'],None)
+        assert False
+    except ValueError:
+        pass
+print('Per-app capabilities and symlink checks passed.')
+
+from permissions import gui
+from types import SimpleNamespace
+with tempfile.TemporaryDirectory() as tmp:
+    home=Path(tmp).resolve()
+    keys=iter(['2','n','a','d',''])
+    gui(home,'brave',lambda *a,**kw: SimpleNamespace(returncode=0,stdout=next(keys)))
+    assert policy(home,'notion')==dict(network=False,playback=False,downloads=True,microphone=False,camera=False)
+    assert not policy(home,'brave')['camera'] and policy(home,'brave')['downloads']
+print('Graphical app permission selection and persistence passed.')
+
+from clock_sync import sync, SOURCES
+
+
+def simulate(a, b, now, ticks=(0,1,2), flags=(True,True,True)):
+    changes=[]
+    times=iter(ticks)
+    allowed=iter(flags)
+    values=dict(zip(SOURCES,[a,b]))
+    ok=sync(lambda:next(allowed), values.__getitem__, lambda:now, lambda:next(times),
+            lambda clock, target: changes.append(target))
+    return ok,changes
+
+
+assert simulate(100,101,81)==(True,[101])
+assert simulate(100,101,102)==(True,[])
+assert simulate(100,101,125)==(True,[101])
+assert simulate(100,101,500)==(False,[])
+assert simulate(100,120,90)==(False,[])
+assert simulate(100,101,90,(0,12,13))==(False,[])
+for flags in [(False,), (True,False), (True,True,False)]:
+    assert simulate(100,101,90,flags=flags)==(False,[])
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    disk=root/'sys/block/vda'
+    part=disk/'vda2'
+    holder=part/'holders/dm-0/dm'
+    holder.mkdir(parents=True)
+    (holder/'uuid').write_text('CRYPT-LUKS2-DO-NOT-DISPLAY')
+    (disk/'size').write_text('20971520')
+    (part/'partition').write_text('2')
+    (part/'size').write_text('10485760')
+    (disk/'ro').write_text('1')
+    rows='\n'.join(report('Storage',root,root))
+    assert 'read only' in rows and '5120 MiB / LUKS open' in rows and 'DO-NOT' not in rows
+print('Clock agreement, drift limits, cancellation and disk inventory passed.')
+
+from recovery import gui as recovery_gui
+from unittest.mock import patch
+with tempfile.TemporaryDirectory() as tmp:
+    home=Path(tmp)
+    prefs=home/'.bypasser-desktop'
+    avatar=home/'.bypasser-avatar'
+    prefs.write_bytes(b'original preferences')
+    avatar.write_bytes(b'original avatar')
+    saved=recover(home,'backup')
+    prefs.write_bytes(b'edited preferences')
+    avatar.write_bytes(b'edited avatar')
+    original=Path.replace
+    def fail_second(path,dest):
+        if dest==avatar:
+            raise OSError('simulated replacement error')
+        return original(path,dest)
+    with patch.object(Path,'replace',fail_second):
+        try:
+            recover(home,'restore',saved)
+            assert False
+        except OSError:
+            assert prefs.read_bytes()==b'edited preferences' and avatar.read_bytes()==b'edited avatar'
+    (home/'.bypasser-recovery'/saved/avatar.name).unlink()
+    try:
+        recover(home,'restore',saved)
+        assert False
+    except ValueError:
+        assert prefs.read_bytes()==b'edited preferences'
+    # Old snapshot is deliberately corrupt; do not depend on filesystem timestamp granularity.
+    import os
+    os.utime(home/'.bypasser-recovery'/saved,(1,1))
+    replies=iter(['b','d','cancel',''])
+    assert recovery_gui(home,lambda *_:next(replies))==0 and prefs.exists()
+    replies=iter(['d','RESET',''])
+    assert recovery_gui(home,lambda *_:next(replies))==42 and not prefs.exists()
+    replies=iter(['1','RESTORE',''])
+    assert recovery_gui(home,lambda *_:next(replies))==42
+    assert prefs.read_bytes()==b'edited preferences' and avatar.read_bytes()==b'edited avatar'
+print('Snapshot integrity, interrupted replacement rollback and graphical reset/restore passed.')
+
+from permissions import devices
+import json
+with tempfile.TemporaryDirectory() as tmp:
+    home=Path(tmp)
+    old=home/'.config/bypasser-permissions/discord.json'
+    old.parent.mkdir(parents=True)
+    old.write_text(json.dumps(dict(network=True,playback=True,downloads=False)))
+    flags=policy(home,'discord')
+    assert not flags['microphone'] and not flags['camera']
+    (home/'snd').mkdir()
+    for name in ('video0','video1bad','snd/pcmC0D0c','snd/pcmC0D0p','snd/controlC0'):
+        (home/name).touch()
+    with patch.object(Path,'is_char_device',return_value=True):
+        assert '/dev/video0' not in devices(flags,home)
+        assert '/dev/snd/pcmC0D0c' not in devices(flags,home)
+        flags=policy(home,'discord','microphone',True)
+        assert '/dev/snd/pcmC0D0c' in devices(flags,home)
+        flags=policy(home,'discord','camera',True)
+        assert '/dev/video0' in devices(flags,home) and '/dev/video1bad' not in devices(flags,home)
+        assert not policy(home,'notion')['microphone']
+    cmd=sandbox(home,'prism',['/opt/PrismLauncher/AppRun'],None)
+    assert 'JAVA_HOME' in cmd and '/usr/lib/jvm/java-21-openjdk-amd64' in cmd
+print('Device grant isolation, legacy permissions and Prism Java passed.')
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    assert 'RAM: Unknown' in report('Hardware', root)
+    for key, value in {'proc/meminfo':'MemTotal: 4194304 kB\nMemAvailable: 1048576 kB\n',
+                       'proc/cpuinfo':'processor : 0\nprocessor : 1\nSerial : private',
+                       'proc/loadavg':'0.10 0.20 0.30 2/40 123',
+                       'sys/class/drm/card0-HDMI-A-1/status':'connected',
+                       'sys/class/drm/card0-DP-1/status':'disconnected',
+                       'sys/class/sound/pcmC0D0c/dev':'116:1',
+                       'sys/class/power_supply/BAT0/type':'Battery',
+                       'sys/class/power_supply/BAT0/status':'Charging',
+                       'sys/class/power_supply/BAT0/capacity':'71'}.items():
+        path = root/key
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_text(value)
+    rows = report('Hardware', root)
+    assert 'Logical CPUs: 2' in rows and 'RAM: 1.0 of 4.0 GiB available' in rows
+    assert 'Connected outputs: 1' in rows and 'Battery: 71% / Charging' in rows
+    assert 'Capture devices: 1' in rows and 'private' not in str(rows)
+print('Read-only hardware and memory inventory passed.')
+
+from account import add_user
+left,right=socket.socketpair(type=socket.SOCK_SEQPACKET)
+with left,right:
+    inputs=iter([b'original test',b'different test',b'different test'])
+    add_user(left,b'../root',show)
+    assert messages[-1]=='Not added'
+    right.send(b'\0')
+    add_user(left,b'sam',show)
+    assert messages[-1]=='User added'
+    assert right.recv(160)==b'\0Aoriginal test\0sam\0different test\0'
+
+from manager import snapshot, save_snapshot
+import json
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    assert snapshot(root)['checks']['Wi-Fi']=='Unknown'
+    for bus, field, code in [('pci','class','0x020000'),('usb','bInterfaceClass','03')]:
+        device=root/'sys/bus'/bus/'devices/private-id'
+        device.mkdir(parents=True)
+        (device/field).write_text(code)
+    net=root/'sys/class/net/private-name'
+    (net/'device').mkdir(parents=True)
+    (net/'type').write_text('1')
+    (net/'carrier').write_text('1')
+    first=snapshot(root)
+    assert first['checks']['Ethernet']=='Link up'
+    assert first['checks']['PCI network']=='1 unbound; review'
+    assert first['checks']['USB input']=='1 unbound; review'
+    (device/'driver').symlink_to(root)
+    (net/'wireless').mkdir()
+    second=snapshot(root)
+    assert 'USB input' not in second['checks'] and second['checks']['Ethernet']=='Not seen'
+    path=save_snapshot(first,root)
+    assert path!=save_snapshot(second,root) and path.stat().st_mode & 0o777 == 0o600
+    assert json.loads(path.read_text())==first and 'private-' not in path.read_text()
+print('Driver binding, link detection and private hardware reports passed.')

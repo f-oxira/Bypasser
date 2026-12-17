@@ -1,0 +1,273 @@
+"""Read-only system inventory. No device identifiers, usernames or network names."""
+from pathlib import Path
+import os
+import json
+import platform
+import resource
+import shutil
+import subprocess
+import sys
+
+PAGES = ('Storage', 'Drivers', 'Security', 'Updates')
+
+
+def read(path):
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return ''
+
+
+def secure_boot(root):
+    variables = root/'sys/firmware/efi/efivars'
+    guid = '-8be4df61-93ca-11d2-aa0d-00e098032b8c'
+    try:
+        enabled, setup = [(variables/(key+guid)).read_bytes()[4:5]
+                          for key in ('SecureBoot', 'SetupMode')]
+    except OSError:
+        return 'Unknown'
+    if enabled == b'\x01' and setup == b'\x00':
+        return 'Enabled'
+    return 'Disabled' if enabled == b'\x00' or setup == b'\x01' else 'Unknown'
+
+
+def hardware(root):
+    """A point-in-time inventory; never include serials, network IDs or paths."""
+    classes = root/'sys/class'
+    def count(pattern):
+        return len(list(classes.glob(pattern)))
+    def quantity(label, value):
+        return f'{label}: {value}'
+    cpu = read(root/'proc/cpuinfo').splitlines()
+    threads = sum(line.partition(':')[0].strip()=='processor' for line in cpu)
+    mem = {}
+    for line in read(root/'proc/meminfo').splitlines():
+        name, _, data = line.partition(':')
+        split = data.split()
+        if len(split)==2 and split[0].isdecimal() and split[1]=='kB':
+            mem[name] = int(split[0])/1024**2
+    memory = 'RAM: Unknown'
+    if 'MemTotal' in mem and 'MemAvailable' in mem:
+        memory = f"RAM: {mem['MemAvailable']:.1f} of {mem['MemTotal']:.1f} GiB available"
+    load = read(root/'proc/loadavg').split()
+    average = 'Load: Unknown'
+    if len(load)>=3 and all(s.replace('.','',1).isdigit() for s in load[:3]):
+        average = 'Load 1/5/15 min: '+' / '.join(load[:3])
+    rows = [quantity('Logical CPUs',threads or 'Unknown'), memory, average,
+            quantity('DRM render nodes',count('drm/renderD[0-9]*')),
+            quantity('Connected outputs',sum(read(p)=='connected' for p in classes.glob('drm/*/status'))),
+            quantity('Video input nodes',count('video4linux/video[0-9]*')),
+            quantity('Sound cards',count('sound/card[0-9]*')),
+            quantity('Playback devices',count('sound/pcm*p')),
+            quantity('Capture devices',count('sound/pcm*c')),
+            quantity('Wi-Fi radios',count('ieee80211/phy*')),
+            quantity('Bluetooth adapters',count('bluetooth/hci[0-9]*')),
+            quantity('Backlight controls',count('backlight/*'))]
+    for node in sorted(classes.glob('power_supply/*')):
+        if read(node/'type')=='Battery':
+            charge = read(node/'capacity')
+            status = read(node/'status')
+            if status not in ('Charging','Discharging','Full','Not charging'):
+                status = 'Unknown'
+            percentage = charge+'%' if charge.isdecimal() and int(charge)<=100 else 'Unknown'
+            rows.append(f'Battery: {percentage} / {status}')
+    return rows
+
+
+def diagnostics(root=Path('/')):
+    """Read only fixed kernel attributes. Never export device or network names."""
+    classes = root/'sys/class'
+    checks = {'Secure Boot': secure_boot(root)}
+    for label, pattern in [('Storage','block/*/device'), ('Framebuffer','graphics/fb*'),
+                           ('Wi-Fi','ieee80211/phy*'), ('Bluetooth','bluetooth/hci*'),
+                           ('Audio output','sound/pcm*p'), ('Microphone input','sound/pcm*c'),
+                           ('Input events','input/event*'), ('Backlight','backlight/*')]:
+        directory, glob = pattern.split('/', 1)
+        base = classes/directory
+        checks[label] = ('Detected' if any(base.glob(glob)) else
+                         'Not seen' if base.is_dir() else 'Unknown')
+    links = [p for p in (classes/'net').glob('*') if (p/'device').exists()
+             and not (p/'wireless').exists() and not (p/'phy80211').exists()
+             and read(p/'type') == '1']
+    checks['Ethernet'] = ('Link up' if any(read(p/'carrier')=='1' for p in links)
+                          else 'Detected' if links else 'Unknown' if not (classes/'net').is_dir() else 'Not seen')
+    batteries = [p for p in (classes/'power_supply').glob('*') if read(p/'type')=='Battery']
+    checks['Battery'] = ('Detected' if batteries else 'Not seen' if (classes/'power_supply').is_dir() else 'Unknown')
+    # Only inspect endpoint classes that normally need a driver. USB drivers
+    # bind to interfaces, not necessarily to the parent device.
+    for bus, field, groups in [
+        ('pci','class',{'01':'storage','02':'network','03':'display','04':'media','0c':'bus'}),
+        ('usb','bInterfaceClass',{'01':'audio','03':'input','08':'storage','0e':'video','e0':'wireless'})]:
+        devices = root/'sys/bus'/bus/'devices'
+        counts = {}
+        scanned = 0
+        for node in devices.glob('*'):
+            code = read(node/field).lower().removeprefix('0x')[:2]
+            if code not in groups:
+                continue
+            scanned += 1
+            if not (node/'driver').is_symlink():
+                group = groups[code]
+                counts[group] = counts.get(group,0)+1
+        label = bus.upper()
+        checks[label+' endpoints'] = str(scanned) if devices.is_dir() else 'Unknown'
+        for group, count in sorted(counts.items()):
+            checks[label+' '+group] = f'{count} unbound; review'
+    return checks
+
+
+def snapshot(root=Path('/')):
+    import time
+    return {'schema':1, 'timestamp_utc':time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime()),
+            'scope':'Read-only detection, not physical verification',
+            'checks':diagnostics(root), 'inventory':hardware(root)}
+
+
+def save_snapshot(data, home):
+    import tempfile
+    # Exclusive creation, mode 0600; never follow or replace an existing report.
+    with tempfile.NamedTemporaryFile(mode='w', dir=home, prefix='hardware-', suffix='.json', delete=False) as out:
+        json.dump(data,out,indent=2)
+        out.write('\n')
+    return Path(out.name)
+
+
+def report(page, root=Path('/'), home=None):
+    home = home or Path.home()
+    installed = (root/'etc/installed').exists()
+    if page == 'Hardware':
+        return hardware(root)
+    if page == 'Storage':
+        rows = ['Installed system' if installed else 'Live session / changes are temporary']
+        for label, path in [('System', root), ('Home', home)]:
+            total, _, free = shutil.disk_usage(path)
+            rows.append(f'{label}: {free/2**30:.1f} of {total/2**30:.1f} GiB free')
+        for disk in sorted((root/'sys/block').glob('*')):
+            sectors = read(disk/'size')
+            if disk.name.startswith(('sd','vd','nvme','mmcblk')) and sectors.isdecimal():
+                flags = []
+                if read(disk/'ro') == '1':
+                    flags.append('read only')
+                if read(disk/'removable') == '1':
+                    flags.append('removable')
+                rows.append(f'{disk.name}   /   {int(sectors)/2**21:.1f} GiB ' + ', '.join(flags))
+                for part in sorted(disk.glob('*/partition')):
+                    size = read(part.parent/'size')
+                    if not size.isdecimal():
+                        continue
+                    suffix = ''
+                    for holder in (part.parent/'holders').glob('dm-*'):
+                        if read(holder/'dm/uuid').startswith('CRYPT-LUKS'):
+                            suffix = ' / LUKS open'
+                    rows.append(f'  {part.parent.name}   {int(size)/2048:.0f} MiB{suffix}')
+        return rows
+    if page == 'Drivers':
+        rows = ['Kernel   /   ' + platform.release()[:26]]
+        for bus in ('pci','usb'):
+            devices = list((root/'sys/bus'/bus/'devices').glob('*'))
+            drivers = sorted({(p/'driver').resolve().name for p in devices if (p/'driver').is_symlink()})
+            rows.append(f'{bus.upper()}   /   {len(devices)} devices, {len(drivers)} drivers')
+            rows.extend(drivers)
+        return rows
+    if page == 'Security':
+        return ['Firewall startup: ' + ('Loaded' if (root/'run/firewall-ready').exists() else 'Not confirmed'),
+                'UEFI Secure Boot: ' + secure_boot(root),
+                'Root mapping: ' + ('Live' if not installed else ('dm-crypt' if read(root/'sys/dev/block'/f'{os.major(root.stat().st_dev)}:{os.minor(root.stat().st_dev)}'/'dm/uuid').startswith('CRYPT-LUKS') else 'Not confirmed')),
+                'App sandbox: ' + ('Installed' if (root/'usr/bin/bwrap').is_file() else 'Missing'),
+                'Core dumps: ' + ('Disabled' if resource.getrlimit(resource.RLIMIT_CORE)[0] == 0 else 'Allowed'),
+                'Session: ' + ('Administrator' if not os.getuid() else 'Owner' if os.getuid()==1000 and (root/'etc/installed').exists() else 'Standard user')]
+    if page == 'Updates':
+        packages = list((home/'.local/share/bpm').glob('*/manifest.json'))
+        clock = 'Off'
+        if (root/'etc/bypasser-clock').exists():
+            clock = 'Synced' if (root/'run/clock-synced').exists() else 'Waiting for agreement'
+        return ['BPM apps and dependencies: ' + str(len(packages)),
+                *[title + ('Configured' if (root/f'etc/bypasser/{name}.pub').is_file() else 'No key')
+                  for title, name in [('Publisher: ', 'catalogue'), ('OS releases: ', 'release')]],
+                'Auto-update subscriptions: ' + str(len(list((home/'.local/share/bpm/.automatic').glob('*.url')))),
+                'Automatic time: ' + clock, 'Check ISO: verify-release FILE']
+    raise ValueError(page)
+
+
+def gui():
+    page, start = 0, 0
+    saved = None
+    status = None
+    while True:
+        title = 'Hardware' if page==4 else PAGES[page]
+        if page == 4:
+            data = snapshot()
+            rows = [saved or 'Detection only / not a device test',
+                    *[f'{k}: {v}' for k,v in data['checks'].items()], *data['inventory']]
+        else:
+            rows = report(title)
+        if page == 3 and status:
+            rows[-1] = status
+        start = min(start, (len(rows)-1)//6*6)
+        body = '\n'.join(line[:42] for line in rows[start:start+6])
+        result = subprocess.run(['/bin/desk','--prompt','manage',title,
+                                 f'{start//6+1} / {(len(rows)+5)//6}',body], capture_output=True, text=True)
+        key = result.stdout.strip()
+        if result.returncode or not key:
+            return
+        if key in '1234':
+            page, start = int(key)-1, 0
+        elif key == 'd' and page in (1,4):
+            page, start = (4 if page==1 else 1), 0
+        elif key == 's' and page == 4 and os.getuid():
+            try:
+                saved = 'Saved ~/' + save_snapshot(data,Path.home()).name
+            except OSError:
+                saved = 'Cannot save report in home folder'
+            start = 0
+        elif key == 'b' and page == 0 and os.getuid():
+            subprocess.run(['/usr/bin/python3','-I','/usr/lib/bypasser/recycle.py'])
+        elif key == "s" and page == 2 and os.getuid():
+            subprocess.run(["/bin/shield", "gui"])
+        elif key == 'p' and page == 2 and os.getuid():
+            subprocess.run(['/bin/app-permissions', 'brave', '--gui'])
+        elif key == 'm' and page == 3 and os.getuid():
+            subprocess.run(['/usr/bin/python3', '-I', '/usr/lib/bypasser/update_manager.py'])
+        elif key == 'g' and page==3 and os.getuid():
+            subprocess.run(['/bin/bypass-update','gui'])
+        elif key == 's' and page == 3 and os.getuid():
+            if not any((Path.home()/'.local/share/bpm/.automatic').glob('*.url')):
+                status = 'No subscriptions. Use bpm auto-on.'
+                continue
+            try:
+                result = subprocess.run(['/bin/bpm', 'sync'], timeout=120,
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                status = 'Sync finished' if not result.returncode else 'Sync failed. Run bpm sync for details.'
+            except subprocess.TimeoutExpired:
+                status = 'Sync timed out. Check your connection.'
+        elif key in '<>':
+            start = max(0, start + (6 if key == '>' else -6))
+
+
+if __name__ == '__main__':
+    if sys.argv[1:] == ['--compare']:
+        before = snapshot()
+        try:
+            print('Connect a peripheral or cable, then press Enter to rescan:',file=sys.stderr)
+            input()
+        except EOFError:
+            raise SystemExit('Interactive terminal required')
+        after = snapshot()
+        old, new = before['checks'], after['checks']
+        changes = {key:[old.get(key),new.get(key)] for key in sorted(old.keys() | new.keys())
+                   if old.get(key)!=new.get(key)}
+        print(json.dumps({'changes':changes, 'before':before, 'after':after},indent=2))
+    elif sys.argv[1:] == ['--diagnose']:
+        print(json.dumps(snapshot(),indent=2))
+    elif sys.argv[1:] == ['--save']:
+        if not os.getuid():
+            raise SystemExit('Save reports as a regular user.')
+        try:
+            print(save_snapshot(snapshot(),Path.home()))
+        except OSError:
+            raise SystemExit('Cannot save report in home folder')
+    elif sys.argv[1:] == ['--gui']:
+        gui()
+    else:
+        for title in (*PAGES, 'Hardware'):
+            print(title, *report(title), sep='\n  ')

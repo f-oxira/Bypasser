@@ -1,0 +1,199 @@
+from pathlib import Path
+import os
+import sys
+import tempfile
+from unittest.mock import patch
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'root/usr/lib/bypasser'))
+import tools
+import printing
+import permissions
+
+with tempfile.TemporaryDirectory() as tmp:
+    tools.BASE=Path(tmp)
+    assert permissions.policy(tools.BASE,'gmail')['network']
+    permissions.policy(tools.BASE,'remote','playback',False)
+    assert permissions.policy(tools.BASE,'brave')['playback'] and not permissions.policy(tools.BASE,'remote')['playback']
+    assert not permissions.policy(tools.BASE,'gmail')['camera']
+    for title in ('Task Manager','Resource Monitor','Event Viewer','Device Manager','Disk Management','Help and Support','Font Manager'):
+        with patch.object(tools,'prompt',return_value='') as display:
+            tools.gui(title)
+            assert display.called and display.call_args.args[1]
+    for title,flag in [('Task Scheduler','interval0'),('Services Manager','pause0'),('Startup Apps Manager','pause0')]:
+        with patch.object(tools,'prompt',side_effect=['s','']):
+            tools.gui(title)
+        assert (tools.BASE/flag).exists()==(title!='Startup Apps Manager')
+    assert (tools.BASE/'interval0').read_text()=='60'
+    tools.scheduled(0)
+    assert len(list((tools.BASE/'reports').glob('*.json')))==1
+    with patch.object(tools,'processes',return_value=[(400,'worker','R',1,42)]), patch('os.getuid',return_value=1000), patch('os.pidfd_open',return_value=9), patch('os.close'), patch('signal.pidfd_send_signal') as send:
+        try:
+            tools.terminate((400,'worker','R',1,41))
+            raise AssertionError('Reused PID accepted')
+        except ValueError:
+            assert not send.called
+        tools.terminate((400,'worker','R',1,42))
+        assert send.call_count==1
+    with patch('http.client.HTTPSConnection') as connection,patch('discovery.browse',return_value=[]):
+        response=connection.return_value.getresponse.return_value
+        response.status=200
+        response.getheader.return_value='application/ipp'
+        response.read.return_value=bytes.fromhex('0101000000000001')
+        printing.request('printer.local',b'%PDF-test')
+        assert connection.return_value.request.call_args.args[2].endswith(b'\x03%PDF-test')
+print('Session controls, PID identity, Gmail policy and mock IPPS passed.')
+
+import vpn
+from types import SimpleNamespace
+with patch('os.getuid',return_value=0),patch.object(vpn,'run') as run,patch.object(Path,'is_file',return_value=True),patch.object(Path,'lstat',return_value=SimpleNamespace(st_uid=0,st_mode=0o40700)),patch.object(vpn,'checked',side_effect=lambda path:path),patch.object(Path,'read_text',return_value='10.42.0.2/24'):
+    vpn.change('up')
+    assert run.call_count==4
+    run.reset_mock()
+    run.side_effect=[None,OSError(),None]
+    try:
+        vpn.change('up')
+        raise AssertionError('Failed profile accepted')
+    except OSError:
+        assert run.call_args.args==(vpn.IP,'link','delete',vpn.NAME)
+    with patch.object(Path,'read_text',return_value='0.0.0.0/0'):
+        try:
+            vpn.change('up')
+            raise AssertionError('Default route accepted')
+        except ValueError:
+            pass
+print('Mocked VPN provisioning, rollback and subnet restriction passed.')
+
+with tempfile.TemporaryDirectory() as tmp,patch.object(tools,'HOME',Path(tmp)):
+    (tools.HOME/'Downloads').mkdir()
+    (tools.HOME/'Downloads/sample.ttf').write_bytes(b'\x00\x01\x00\x00demo')
+    with patch.object(tools,'prompt',side_effect=['s','s','']):
+        tools.fonts()
+    assert (tools.HOME/'.local/share/fonts/sample.ttf').is_file()
+    with patch.object(tools,'prompt',side_effect=['>','s','s','']):
+        tools.fonts()
+    assert not (tools.HOME/'.local/share/fonts/sample.ttf').exists()
+print('Personal font import and removal passed.')
+
+with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'HOME',Path(tmp)), patch.object(tools,'BASE',Path(tmp)/'system-tools'):
+    reports=tools.BASE/'reports'
+    reports.mkdir(parents=True)
+    old=reports/'hardware-old.json'
+    keep=reports/'hardware-recent.json'
+    old.write_text('old')
+    keep.write_text('keep')
+    os.utime(old,(1,1))
+    (reports/'hardware-link.json').symlink_to(keep)
+    with patch.object(tools,'prompt',side_effect=['s','']):
+        tools.cleanup()
+    assert old.exists()
+    with patch.object(tools,'prompt',side_effect=['s','s','']):
+        tools.cleanup()
+    assert not old.exists() and keep.read_text()=='keep' and (reports/'hardware-link.json').is_symlink()
+    for name in ('Clock','Control Panel','Driver Manager','Disk Optimisation'):
+        with patch.object(tools,'prompt',return_value='') as display:
+            tools.gui(name)
+            assert display.called
+    with patch.object(tools,'entry',return_value='09:45'),patch.object(tools,'prompt',side_effect=['s','']):
+        tools.clock()
+    assert (tools.BASE/'alarm').read_text().endswith('09:45')
+    with patch.object(tools,'prompt',side_effect=['>']*5+['s','']):
+        tools.gui('Startup Apps Manager')
+    assert (tools.BASE/'open5').exists()
+    with patch.object(tools,'prompt',side_effect=['>','>','s','']):
+        tools.gui('Task Scheduler')
+    assert (tools.BASE/'interval5').read_text()=='60'
+    tools.scheduled(2)
+    assert 'Home:' in (tools.BASE/'storage.txt').read_text()
+    with patch.object(tools,'prompt',side_effect=['s','','']):
+        tools.gui('Disk Management')
+    assert list((tools.HOME/'Documents').glob('Disk Management-*.txt'))
+    for name in ('Camera','Sound Recorder'):
+        with patch.object(tools,'prompt',side_effect=['>','s','']),patch.object(tools,'capture',return_value='capture') as record:
+            tools.gui(name)
+            record.assert_called_once_with(name=='Camera',1)
+    with patch('os.getuid',return_value=1000), patch('socket.socket') as sock,patch.object(tools,'prompt',side_effect=['s','s','']*2):
+        for title,code in [('Disk Optimisation',b'\0O'),('Firewall Manager',b'\0N')]:
+            tools.storage_seat(title)
+            sock.return_value.__enter__.return_value.sendall.assert_called_with(code)
+assert printing.attributes(b'\x02\x21\x00\x06job-id\x00\x04\x00\x00\x00\x07\x03')=={b'job-id':7}
+assert not printing.attributes(b'\x02\x21\xff')
+print('Cleanup, reports, startup, clock, capture selection, owner requests and IPP parsing passed.')
+
+sample=([(700,'demo','R',23,17,100)],{700:2.5},14,32,4096,2048)
+with patch.object(tools,'task_snapshot',return_value=sample),patch.object(tools,'prompt',side_effect=['a','p','c','1','s','s','']) as screen,patch.object(tools,'terminate') as end,patch.object(tools,'event'):
+    tools.task_manager()
+    end.assert_called_once_with(sample[0][0])
+    assert 'Logical processors' in screen.call_args_list[1].args[1][0]
+    assert screen.call_args_list[4].args[2].endswith('0 1 c')
+
+import studio
+assert list(studio.frames(bytearray(b'ab\xff\xd9cd\xff\xd9'),True))==[b'ab\xff\xd9',b'cd\xff\xd9']
+assert len(list(studio.frames(bytearray(6401),False)))==2
+assert tools.valid_interval('37') and not tools.valid_interval('4') and not tools.valid_interval('10081')
+with tempfile.TemporaryDirectory() as tmp,patch.object(tools,'BASE',Path(tmp)/'settings'),patch.object(tools,'HOME',Path(tmp)):
+    with patch.object(tools,'entry',return_value='37'),patch.object(tools,'prompt',side_effect=['g','']):
+        tools.gui('Task Scheduler')
+    assert (tools.BASE/'interval0').read_text()=='37'
+    assert any('Custom interval' in line for line in tools.event_rows('CUSTOM'))
+    if Path('/usr/sbin/mke2fs').exists():
+        with patch.object(tools,'entry',return_value='32'),patch.object(tools,'prompt',side_effect=['g','','']):
+            tools.gui('Disk Management')
+        image=next((tools.HOME/'Documents').glob('Disk-*.img'))
+        with image.open('rb') as disk:
+            disk.seek(1080)
+            assert disk.read(2)==b'\x53\xef'
+    with patch('os.getuid',return_value=1000),patch('socket.socket') as sock,patch.object(tools,'prompt',side_effect=['g','>','s','s','','']),patch.object(tools,'entry',return_value='192.0.2.8'):
+        tools.storage_seat('Firewall Manager')
+        sock.return_value.__enter__.return_value.sendall.assert_called_once_with(b'\0X\xc0\x00\x02\x08')
+    with patch('os.getuid',return_value=1000),patch('socket.socket') as sock,patch.object(tools,'prompt',side_effect=['>','s','','']),patch.object(Path,'exists',return_value=False):
+        tools.vpn_seat()
+        sock.return_value.__enter__.return_value.sendall.assert_called_once_with(b'\0V')
+packet=b'\x02\x21\x00\x06job-id\x00\x04\x00\x00\x00'
+assert printing.attributes(packet+b'\x05'+packet+b'\x06\x03',True)==[{b'job-id':5},{b'job-id':6}]
+print('Media chunks, custom scheduling, event search, scratch disk, firewall requests, VPN slots and queues passed.')
+
+import discovery
+import struct
+import sessions
+
+def rr(key,kind,data):
+    return key+struct.pack('!HHIH',kind,1,60,len(data))+data
+
+host=b'\x04desk\x05local\0'
+packet=(struct.pack('!6H',0,0x8400,0,2,0,0)+rr(b'\x04Desk\x05_ipps\x04_tcp\x05local\0',33,struct.pack('!HHH',0,0,631)+host)+rr(host,1,bytes([192,168,1,40])))
+assert list(discovery.records(packet))==['desk.local']
+assert list(discovery.records(packet,(b'desk',b'local')))==['192.168.1.40']
+try:
+    discovery.name(b'\xc0\x00',0)
+    raise AssertionError('Compression loop')
+except ValueError:
+    pass
+with tempfile.TemporaryDirectory() as tmp,patch.object(vpn,'MARKER',Path(tmp)/'active'),patch.object(vpn,'run') as run,patch.object(vpn,'checked',side_effect=lambda p:p):
+    profile=Path(tmp)
+    (profile/'address6').write_text('fd01::2/64')
+    config=profile/'wg.conf'
+    config.write_text('AllowedIPs = 0.0.0.0/0, ::/0')
+    vpn.enable_full(profile,config)
+    assert vpn.MARKER.exists() and run.call_args.args==vpn.rule('-6','add')
+    with patch('os.getuid',return_value=0):
+        vpn.change('down')
+    assert not vpn.MARKER.exists()
+    run.reset_mock()
+    run.side_effect=[None,None,None,None,None,OSError(),None]
+    try:
+        vpn.enable_full(profile,config)
+        raise AssertionError('Partial route accepted')
+    except OSError:
+        assert run.call_args.args==vpn.rule('-4','del') and not vpn.MARKER.exists()
+with patch.object(sessions,'Session') as session,patch('os.getuid',return_value=1000),patch('subprocess.check_output',return_value='960x600x24'),patch.object(sessions,'choose',return_value='discord'):
+    from unittest.mock import MagicMock
+    first,second=MagicMock(),MagicMock()
+    for app in (first,second):
+        app.client.poll.return_value=app.server.poll.return_value=None
+    first.show.side_effect=[42,0]
+    second.show.return_value=0
+    session.side_effect=[first,second]
+    assert sessions.main('brave')==0 and first.show.call_count==2
+    second.show.assert_called_once_with(False)
+    first.close.assert_called_once()
+    second.close.assert_called_once()
+print('IPPS advertisement parsing, VPN dual-stack rollback and graphical switching passed.')

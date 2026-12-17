@@ -1,0 +1,83 @@
+#!/bin/sh
+if [ ! -f /run/firewall-ready ]; then
+    echo 'Firewall unavailable. Networking disabled.' >&2
+    exit 1
+fi
+# Opt-in DHCP for a single otherwise unconfigured Ethernet interface.
+set -eu
+state=/run/bypasser-wired
+hook=/etc/wired-lease
+fail() { echo "$*" >&2; exit 1; }
+list() {
+    for path in /sys/class/net/*; do
+        [ -f "$path/type" ] && [ "$(cat "$path/type")" = 1 ] || continue
+        [ ! -d "$path/wireless" ] && [ ! -d "$path/phy80211" ] || continue
+        echo "${path##*/}"
+    done
+}
+status() {
+    echo 'Wired interfaces:'
+    for name in $(list); do
+        echo "$name: $(cat "/sys/class/net/$name/operstate")"
+        ip -4 addr show dev "$name"
+    done
+    ip -4 route show
+    [ ! -f "$state/device" ] || echo "Managed interface: $(cat "$state/device")"
+}
+running() {
+    pid=$(cat "$state/pid" 2>/dev/null) || return 1
+    case $pid in ''|*[!0-9]*|0|1) return 1;; esac
+    [ -r "/proc/$pid/cmdline" ] && tr '\000' '\n' < "/proc/$pid/cmdline" | grep -Fxq "$hook"
+}
+stop() {
+    [ -f "$state/device" ] || return 0
+    name=$(cat "$state/device")
+    if running; then
+        kill -TERM "$pid"
+        for n in 1 2 3 4 5; do running || break; sleep 1; done
+        if running; then fail 'DHCP client is still running.'; fi
+    fi
+    interface=$name "$hook" deconfig
+    if [ -f "$state/raised" ]; then ip link set dev "$name" down || :; fi
+    rm -rf "$state"
+}
+case ${1:-status} in
+    status) status; exit 0;;
+    menu)
+        status
+        echo 'Enter interface name to connect, off to disconnect or Enter to return:'
+        read -r selection || exit 0
+        case $selection in '') exit 0;; off) set -- down;; *) set -- up "$selection";; esac;;
+esac
+[ "$(id -u)" = 0 ] || fail 'Network changes require the live administrator console.'
+case $1 in
+    down)
+        if [ -f /run/bypasser-wifi/active ]; then fail 'Disconnect from Wi-Fi controls.'; fi
+        stop; exit 0;;
+    wifi-down) stop; exit 0;;
+    up|wifi) name=${2:-}; case "$name" in ""|.*|-*|*[!a-zA-Z0-9_.-]*) fail "Invalid device";; esac;;
+    *) fail 'Usage: wired status | up INTERFACE | down | menu';;
+esac
+if [ "$1" = wifi ]; then
+    [ -d "/sys/class/net/$name/phy80211" ] || fail "Not wireless"
+else
+list | grep -Fxq -- "$name" || fail 'Choose a wired interface from wired status.'
+fi
+[ ! -e "$state" ] || fail 'Run wired down before reconnecting.'
+[ -z "$(ip -4 addr show dev "$name" | grep 'inet ')" ] || fail 'Existing address; refusing to take over.'
+[ -z "$(ip -4 route show | grep '^default ')" ] || fail 'An existing default route is active.'
+[ ! -L /etc/resolv.conf ] || fail 'DNS is already externally managed.'
+mkdir -m 700 "$state"
+echo "$name" > "$state/device"
+if [ -f /etc/resolv.conf ]; then cp -p /etc/resolv.conf "$state/original"; fi
+if [ $(( $(cat "/sys/class/net/$name/flags") & 1 )) = 0 ]; then
+    touch "$state/raised"
+    ip link set dev "$name" up
+fi
+# After binding, udhcpc backgrounds itself to renew until explicitly stopped.
+if udhcpc -n -R -i "$name" -p "$state/pid" -s "$hook" -t 3 -T 3 && [ -f "$state/ready" ]; then
+    status
+else
+    stop
+    fail 'No usable lease. Check the cable and DHCP server.'
+fi

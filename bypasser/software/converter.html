@@ -1,0 +1,12 @@
+<select aria-label="Conversion"><option>Kilometres to miles</option><option>Kilograms to pounds</option><option>Celsius to Fahrenheit</option></select>
+<input type="number" aria-label="Value" value="1"><button>Reverse direction</button><output></output>
+<script>
+const input=document.querySelector('input'),select=document.querySelector('select');let reverse=false;
+function convert(){
+ const [factor,offset,unit,source]=[[1/1.609344,0,'mi','km'],[1/0.45359237,0,'lb','kg'],[1.8,32,'°F','°C']][select.selectedIndex];
+ const x=input.valueAsNumber,n=reverse?(x-offset)/factor:x*factor+offset;
+ document.querySelector('output').value=Number.isFinite(n)?Number(n.toPrecision(9))+' '+(reverse?source:unit):'Enter a number';
+}
+document.querySelector('button').onclick=()=>{reverse=!reverse;for(const o of select.options)o.text=o.text.split(' to ').reverse().join(' to ');convert()};
+input.oninput=select.onchange=convert;convert();
+</script>

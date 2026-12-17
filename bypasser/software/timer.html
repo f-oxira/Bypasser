@@ -1,0 +1,19 @@
+<output aria-live="polite">05:00</output><label>Minutes<input type="number" min="0.01" step="0.01" max="1440" value="5" required></label>
+<div><button>Start</button><button id="pause" disabled>Pause</button><button id="reset">Reset</button></div>
+<small>Keep this window open. Visual alert only.</small>
+<style>button:disabled{opacity:.5}#reset{background:#34343a}output{font-variant-numeric:tabular-nums}</style>
+<script>
+const input=document.querySelector('input'),out=document.querySelector('output'),[start,pause,reset]=document.querySelectorAll('button');
+let timer,deadline,remaining;
+function show(ms){const s=Math.ceil(ms/1000);out.value=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
+function tick(){
+ remaining=Math.max(0,deadline-Date.now());
+ if(remaining){show(remaining);return}
+ clearInterval(timer);pause.disabled=true;input.disabled=false;start.textContent='Start';out.value='Time is up';out.style.background='#c8142b';
+}
+function run(){deadline=Date.now()+remaining;timer=setInterval(tick,100);pause.disabled=false;pause.textContent='Pause';tick()}
+reset.onclick=()=>{clearInterval(timer);input.disabled=false;pause.disabled=true;pause.textContent='Pause';start.textContent='Start';out.style.background='';show(input.validity.valid?input.valueAsNumber*60000:0)};
+start.onclick=()=>{if(!input.reportValidity())return;reset.click();remaining=input.valueAsNumber*60000;input.disabled=true;start.textContent='Restart';run()};
+pause.onclick=()=>{if(pause.textContent==='Resume'){run();return}clearInterval(timer);tick();if(remaining)pause.textContent='Resume'};
+input.oninput=()=>reset.click();
+</script>

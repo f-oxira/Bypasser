@@ -1,0 +1,40 @@
+<style>
+body{width:min(96%,760px)}main{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:24px}#pad{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}#pad button{margin:0;font-size:20px;background:#343640;border-color:#484953}#pad button:hover{background:#484b58}#pad .op{background:#262730}#pad .equals{background:#c81432;border-color:#ff6176}output{margin-top:4px;word-break:break-all}#expr{min-height:24px;text-align:right;color:#bfc4cf}h2{margin-top:0}ol{padding:0;list-style:none;max-height:340px;overflow:auto}li{padding:10px 0;border-bottom:1px solid #393b44;overflow-wrap:anywhere}#clear{background:#33343c;border-color:#464854}@media(max-width:600px){main{display:block}section{margin-top:16px}}
+</style>
+<main><article><section id="expr"></section><output id="result" aria-live="polite">0</output><div id="pad"></div></article>
+<section><h2>History</h2><small id="empty">Your calculations will appear here.</small><ol></ol><button id="clear">Clear history</button></section></main>
+<script>
+const out=document.querySelector('output'),expr=document.querySelector('#expr'),historyList=document.querySelector('ol'),empty=document.querySelector('#empty');
+let lhs=null,op='',fresh=true;
+const operations={'+':(a,b)=>a+b,'−':(a,b)=>a-b,'×':(a,b)=>a*b,'÷':(a,b)=>a/b};
+function reset(){lhs=null;op='';fresh=true;expr.textContent='';out.value='0'}
+function press(k){
+ if(k==='C'){reset();return}
+ if(!Number.isFinite(Number(out.value)))reset();
+ if(/^[0-9.]$/.test(k)){
+  if(fresh){out.value='0';fresh=false;if(!op)expr.textContent=''}
+  if((k==='.'&&out.value.includes('.'))||out.value.length>=15)return;
+  out.value=out.value==='0'&&k!=='.'?k:out.value+k;return;
+ }
+ if(k==='⌫'){if(!fresh)out.value=out.value.slice(0,-1).replace(/^-$|^$/,'0');return}
+ if(k==='±'||k==='%'){out.value=String(Number(out.value)*(k==='±'?-1:.01));fresh=false;return}
+ if(op&&!fresh){
+  const line=`${lhs} ${op} ${out.value} =`,n=operations[op](lhs,Number(out.value));
+  expr.textContent=line;op='';lhs=null;fresh=true;
+  if(!Number.isFinite(n)){out.value='Error';return}
+  out.value=String(Number(n.toPrecision(12)));
+  const item=document.createElement('li');item.textContent=line+' '+out.value;historyList.prepend(item);empty.hidden=true;
+  if(historyList.children.length>20)historyList.lastElementChild.remove();
+ }
+ if(k in operations){lhs=Number(out.value);op=k;fresh=true;expr.textContent=`${lhs} ${op}`}
+}
+for(const k of ['%','C','⌫','÷','7','8','9','×','4','5','6','−','1','2','3','+','±','0','.','=']){
+ const button=document.createElement('button');button.textContent=k;button.className=k==='='?'equals':k in operations?'op':'';
+ button.onclick=()=>press(k);document.querySelector('#pad').append(button);
+}
+document.querySelector('#clear').onclick=()=>{historyList.replaceChildren();empty.hidden=false};
+document.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;
+ const k=({'*':'×','/':'÷','-':'−',Enter:'=',Backspace:'⌫',Escape:'C'})[e.key]||e.key;
+ if(/^[0-9.%+−×÷=⌫C]$/.test(k)){e.preventDefault();press(k)}
+});
+</script>

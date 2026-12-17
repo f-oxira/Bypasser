@@ -1,0 +1,5 @@
+::sysinit:/etc/start
+::respawn:/bin/hotkeys
+tty1::respawn:/bin/session
+::ctrlaltdel:/sbin/reboot
+::shutdown:/bin/sync
