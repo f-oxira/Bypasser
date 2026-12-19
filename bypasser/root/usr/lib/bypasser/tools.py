@@ -592,6 +592,33 @@ def task_manager():
                 selected=None
 
 
+
+def device_properties(root=Path('/')):
+    """Read-only per-device properties; refresh on each navigation step."""
+    index = 0
+    while True:
+        devices = manager.device_inventory(root)
+        if not devices:
+            prompt('Device properties', ['No PCI devices or USB interfaces found.',
+                   'Refresh or reconnect external devices.', 'Availability is not a hardware test.'])
+            return
+        index = min(index, len(devices)-1)
+        device = devices[index]
+        rows = [f"{index+1}/{len(devices)}  {device['bus']} / {device['address']}",
+                'Class: '+device['class'],
+                'Driver: '+(device['driver'] or 'No visible binding'),
+                'Status: '+('Bound / not tested' if device['driver'] else 'Unbound / review'),
+                'Read-only; refresh after hardware changes.']
+        key = prompt('Device properties', rows, 'Troubleshoot')
+        if not key:
+            return
+        if key in ('<','>'):
+            index = (index+(1 if key=='>' else -1)) % len(devices)
+        elif key == 's':
+            prompt('Troubleshooting', [device['bus']+' / '+device['address'],
+                   *manager.device_advice(device)])
+
+
 def radio_controls(channel,root=Path('/sys/class/rfkill')):
     index=0
     while True:
@@ -730,6 +757,9 @@ def gui(title,channel=None):
             index=min(len(names)-1,index//5*5+int(key)-1)
         if key in ('<','>'):
             index=max(0,index+(step if key=='>' else -step))
+        if key=='d' and title=='Device Manager':
+            device_properties()
+            continue
         if key=='a' and channel is not None:
             if title=='Device Manager':
                 radio_controls(channel)

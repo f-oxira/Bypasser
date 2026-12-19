@@ -116,6 +116,44 @@ def diagnostics(root=Path('/')):
     return checks
 
 
+
+def device_inventory(root=Path('/')):
+    """Individual PCI devices and USB interfaces; no serials or network addresses.
+
+    This is a snapshot, not a health check. USB device parents are intentionally
+    omitted because drivers normally bind to interfaces instead.
+    """
+    import re
+    entries = []
+    fields = (('pci', r'[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]', 'class'),
+              ('usb', r'[0-9]+-[0-9]+(?:\.[0-9]+)*:[0-9]+\.[0-9]+', 'bInterfaceClass'))
+    for bus, pattern, class_field in fields:
+        for node in sorted((root/'sys/bus'/bus/'devices').glob('*')):
+            if not re.fullmatch(pattern, node.name):
+                continue
+            code = read(node/class_field).lower()
+            if not re.fullmatch(r'(?:0x)?[0-9a-f]{2,6}', code):
+                continue
+            driver = node/'driver'
+            # A disappeared device or missing class must not be reported as healthy.
+            if not node.exists():
+                continue
+            binding = driver.resolve().name if driver.is_symlink() and driver.exists() else ''
+            binding = ''.join(c if c.isascii() and (c.isalnum() or c in '_-.') else '?' for c in binding)[:30]
+            entries.append({'bus': bus.upper(), 'address': node.name, 'class': code,
+                            'driver': binding})
+    return entries
+
+
+def device_advice(device):
+    """Suggestions, not a diagnosis; an unbound endpoint may be intentional."""
+    if not device['driver']:
+        return ['No driver binding is visible.', 'Some devices are intentionally unbound.',
+                'Check compatibility and kernel updates.', 'Reconnect external devices if safe.']
+    return ['A driver is bound; function is not tested.', 'Check device power and connections.',
+            'Review permissions and application settings.', 'Use hardware reports for more detail.']
+
+
 def snapshot(root=Path('/')):
     import time
     return {'schema':1, 'timestamp_utc':time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime()),

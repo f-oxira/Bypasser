@@ -214,3 +214,44 @@ with tempfile.TemporaryDirectory() as tmp:
     assert dialog.call_args_list[-1].args[2]=='Enable'
     channel.sendall.assert_called_once_with(b'\0K\x01\x01\x00\x00\x00\x02')
 print('Per-adapter selection, hardware block and state readback passed.')
+
+# Individual properties use a fresh, read-only snapshot of PCI devices and USB
+# interfaces, excluding parent devices, serials and malformed sysfs names.
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    pci=root/'sys/bus/pci/devices/0000:00:02.0'
+    usb=root/'sys/bus/usb/devices/1-2:1.0'
+    parent=root/'sys/bus/usb/devices/1-2'
+    malformed=root/'sys/bus/pci/devices/not-a-device'
+    for node in (pci,usb,parent,malformed):
+        node.mkdir(parents=True)
+    (pci/'class').write_text('0x030000\n')
+    (usb/'bInterfaceClass').write_text('03\n')
+    (parent/'bDeviceClass').write_text('00\n')
+    (usb/'serial').write_text('secret-serial')
+    (malformed/'class').write_text('0x030000')
+    driver=root/'drivers/i915'
+    driver.mkdir(parents=True)
+    (pci/'driver').symlink_to(driver)
+    found=tools.manager.device_inventory(root)
+    assert found==[{'bus':'PCI','address':'0000:00:02.0','class':'0x030000','driver':'i915'},
+                   {'bus':'USB','address':'1-2:1.0','class':'03','driver':''}]
+    assert 'secret-serial' not in str(found)
+    assert 'not tested' in tools.manager.device_advice(found[0])[0]
+    assert 'intentionally unbound' in tools.manager.device_advice(found[1])[1]
+    with patch.object(tools,'prompt',side_effect=['>','s','', '<','']) as display:
+        tools.device_properties(root)
+    assert 'USB / 1-2:1.0' in display.call_args_list[1].args[1][0]
+    assert 'intentionally unbound' in str(display.call_args_list[2].args[1])
+    assert 'PCI / 0000:00:02.0' in display.call_args_list[4].args[1][0]
+    (pci/'driver').unlink()
+    (pci/'driver').symlink_to(root/'drivers/gone')
+    (usb/'bInterfaceClass').unlink()
+    assert tools.manager.device_inventory(root)==[{'bus':'PCI','address':'0000:00:02.0','class':'0x030000','driver':''}]
+    with patch.object(tools,'prompt',return_value='') as display:
+        tools.device_properties(root/'absent')
+    assert 'No PCI devices' in display.call_args.args[1][0]
+with patch.object(tools,'prompt',side_effect=['d','']),patch.object(tools,'device_properties') as properties:
+    tools.gui('Device Manager')
+    properties.assert_called_once_with()
+print('Read-only per-device properties, hotplug refresh and troubleshooting passed.')
