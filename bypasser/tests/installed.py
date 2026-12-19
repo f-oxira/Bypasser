@@ -100,10 +100,10 @@ def title_matches(frame, title):
         left = (w-(660 if w>=700 else 456))//2 + 20
         top = (h-374)//2 + (66 if title=='GitHub updates' else 62 if title in ('Desktop backups','Profile recovery') else 59)
         region = 360 if title in ('Desktop backups','System versions','Profile recovery') else 275
-    if title in ('Task Manager','Resource Monitor','Event Viewer','Device Manager','Device properties','Troubleshooting'):
+    if title in ('Task Manager','Resource Monitor','Event Viewer','Device Manager','Device properties','Troubleshooting','Services Manager','Service details'):
         left=(w-(660 if w>=700 else 456))//2+20
         top=(h-374)//2+60
-    if title in ('Resource Monitor','Event Viewer','Device Manager') and w>=700 and h>=480:
+    if title in ('Resource Monitor','Event Viewer','Device Manager','Services Manager') and w>=700 and h>=480:
         left=(w-(860 if w>940 else w-64))//2+76
         top=(h-(540 if h>620 else h-64))//2+14
         region=355
@@ -313,6 +313,15 @@ def main():
                     panel(vm,'Device properties')
                     send(vm,'esc')
                     panel(vm,'Device Manager')
+                    send(vm,'esc')
+                    wait_screen(vm,OUT/'tools-return.ppm','ce1028',15)
+                    send(vm,'ctrl','spc')
+                    type_line(vm,'services manager')
+                    panel(vm,'Services Manager',45)
+                    send(vm,'d')
+                    panel(vm,'Service details')
+                    send(vm,'esc')
+                    panel(vm,'Services Manager')
                     send(vm,'esc')
                     wait_screen(vm,OUT/'tools-return.ppm','ce1028',15)
                 send(vm,'ctrl','spc')

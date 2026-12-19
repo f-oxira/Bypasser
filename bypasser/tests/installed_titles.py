@@ -5,7 +5,7 @@ import sys
 
 from installed import title_matches
 
-for title in ('Device Manager','Device properties','Troubleshooting'):
+for title in ('Device Manager','Device properties','Troubleshooting','Services Manager','Service details'):
     env = dict(os.environ, TOOL_TITLE='Tools: '+title, TOOL_ACTION='Troubleshoot',
                TOOL_ROWS='1 / 1\nPCI / 0000:00:02.0\nDriver: bound')
     frame = subprocess.check_output([sys.argv[1], 'tool'], env=env)
