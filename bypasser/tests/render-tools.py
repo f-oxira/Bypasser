@@ -17,7 +17,7 @@ pages = {
  'Startup Apps Manager': ('Pause / allow','> Hardware reports: Allowed / Off','  Downloads scans: Allowed / Off','  Package sync: Allowed','  OS checks: Allowed','  App notices: Paused'),
  'Camera': ('Start','10 seconds / Prev or Next to change','Saved in Pictures','Live studio opens the input device.'),
  'Sound Recorder': ('Start','30 seconds / Prev or Next to change','Saved in Music','Live studio opens the input device.'),
- 'Device Manager': ('Export report','Page 1 / 5','Secure Boot: Enabled','Storage: Detected','Framebuffer: Detected','Wi-Fi: Detected'),
+ 'Device Manager': ('@Export report','Page 1 / 5','Secure Boot: Enabled','Storage: Detected','Framebuffer: Detected','Wi-Fi: Detected'),
  'Disk Management': ('Export report','Page 1 / 2','Installed system','System: 82.0 of 128.0 GiB free','Home: 82.0 of 128.0 GiB free','nvme0n1   128.0 GiB'),
  'Help and Support': ('','Page 1 / 4','Ctrl+Space: search Start','6: Atlas files / 1: Terminal','7: Settings / 2: Quill Notes','Ctrl+K: Clips / Ctrl+R: Record'),
  'Firewall Manager': ('Reapply','Reapply the shipped firewall policy.','Drops unsolicited inbound traffic.','Replaces temporary local rule changes.'),
@@ -45,6 +45,13 @@ for name, (action,*rows) in pages.items():
     env=dict(os.environ,TOOL_TITLE='Tools: '+name if rows else name,TOOL_ACTION=action,TOOL_ROWS='\n'.join(rows))
     frame=subprocess.check_output(['out/render','tool' if rows else action],env=env)
     subprocess.run(['convert','-size','960x600','-depth','8','bgra:-','-alpha','off','-strip',folder/'preview.png'],input=frame,check=True)
+
+
+# Illustrative PCI properties only; this is not a detected or verified device.
+env=dict(os.environ, TOOL_TITLE='Tools: Device properties', TOOL_ACTION='Troubleshoot',
+         TOOL_ROWS='1/8  PCI / 0000:00:02.0\nClass: 0x030000\nPCI vendor:device 1af4:1050\nDriver: virtio-pci\nStatus: Bound / not tested')
+frame=subprocess.check_output(['out/render','tool'],env=env)
+subprocess.run(['convert','-size','960x600','-depth','8','bgra:-','-alpha','off','-strip',root/'device-manager/properties.png'],input=frame,check=True)
 
 # The media previews use generated test inputs, never a developer device.
 import math

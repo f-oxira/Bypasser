@@ -17,7 +17,7 @@ Desktop tools use sample data; PDF Reader shows a synthetic page raster. Gmail a
 - [Control Panel](control-panel/preview.png)
 - [Converter](converter/preview.png)
 - [Dates](dates/preview.png)
-- [Device Manager](device-manager/preview.png)
+- [Device Manager](device-manager/preview.png) · [sample properties](device-manager/properties.png)
 - [Disk Cleanup](disk-cleanup/preview.png)
 - [Disk Management](disk-management/preview.png)
 - [Disk Optimisation](disk-optimisation/preview.png)
