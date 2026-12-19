@@ -13,7 +13,7 @@ int mock_hostname(const char *name,size_t n)
 
 static void fixture_value(const char *path,const char *value)
 {
-    int fd=open(path,O_WRONLY|O_CREAT|O_TRUNC,0600);
+    int fd=open(path,O_WRONLY|O_CREAT|O_TRUNC,0644);
     assert(fd>=0 && write(fd,value,strlen(value))==(ssize_t)strlen(value));
     assert(!close(fd));
 }
@@ -21,7 +21,7 @@ static void fixture_value(const char *path,const char *value)
 static void radio_fixture(void)
 {
     const char *base="/sys/class/rfkill/rfkill2";
-    assert(!mkdir(base,0700));
+    assert(!mkdir(base,0755));
     fixture_value("/sys/class/rfkill/rfkill2/type","wlan\n");
     fixture_value("/sys/class/rfkill/rfkill2/soft","0\n");
     fixture_value("/sys/class/rfkill/rfkill2/hard","0\n");
@@ -51,7 +51,7 @@ static void radio_fixture(void)
     assert(!symlink("/etc/shadow","/sys/class/rfkill/rfkill2/soft"));
     assert(network_request((char *)request,sizeof request));
     assert(!rename(base,"/sys/class/rfkill/old-radio"));
-    assert(!mkdir(base,0700));
+    assert(!mkdir(base,0755));
     fixture_value("/sys/class/rfkill/rfkill2/type","wlan\n");
     fixture_value("/sys/class/rfkill/rfkill2/soft","0\n");
     fixture_value("/sys/class/rfkill/rfkill2/hard","0\n");
