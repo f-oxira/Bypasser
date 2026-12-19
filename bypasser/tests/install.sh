@@ -137,7 +137,7 @@ sudo -n sh -ec '
     system=${1%/etc/installed}
     cd "$system"
     chmod 755 .
-    mkdir -p proc dev
+    mkdir -p proc dev sys/class/rfkill
     touch dev/null
     mkdir -p usr/sbin
     cp "$base/mock-nft" usr/sbin/nft

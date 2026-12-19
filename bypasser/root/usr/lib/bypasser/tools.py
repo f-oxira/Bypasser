@@ -635,7 +635,11 @@ def radio_controls(channel,root=Path('/sys/class/rfkill')):
         node,kind=devices[index]
         name=manager.read(node/'name') or node.name
         soft,hard=(manager.read(node/key) for key in ('soft','hard'))
-        available=soft in ('0','1') and hard=='0'
+        try:
+            inode=node.stat().st_ino
+        except OSError:
+            inode=0
+        available=soft in ('0','1') and hard=='0' and 0<inode<2**64
         state=('Disabled' if soft=='1' else 'Enabled') if available else 'Hardware blocked' if hard=='1' else 'Unavailable'
         hint='Check physical switch or airplane key.' if hard=='1' else 'Refresh or reconnect the adapter.' if not available else 'Enable to reconnect.' if soft=='1' else 'Use Quick Settings to connect.'
         driver=node/'device/driver'
@@ -650,9 +654,19 @@ def radio_controls(channel,root=Path('/sys/class/rfkill')):
             index+=1 if key=='>' else -1
         if key=='s' and available and prompt('Confirm change',[name,node.name,'Connections may be interrupted.'],action)=='s':
             target=int(soft=='0')
-            packet=bytes((0,ord('K'),1 if kind=='wlan' else 2,target))+int(node.name[6:]).to_bytes(4,'big')
+            number=int(node.name[6:])
+            if number>0xffffffff:
+                prompt('Unavailable',['Invalid radio index. Refresh device list.'])
+                continue
+            packet=(bytes((0,ord('K'),1 if kind=='wlan' else 2,target))+
+                    number.to_bytes(4,'big')+inode.to_bytes(8,'big'))
             channel.sendall(packet)
-            if channel.recv(1)!=b'\0' or manager.read(node/'soft')!=str(target):
+            result=channel.recv(1)
+            try:
+                same=node.stat().st_ino==inode
+            except OSError:
+                same=False
+            if result!=b'\0' or not same or manager.read(node/'soft')!=str(target):
                 prompt('Unavailable',['Change not verified. Refresh device list.', 'Check the hardware switch and driver.'])
 
 

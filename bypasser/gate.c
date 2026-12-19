@@ -212,26 +212,39 @@ static unsigned char network_request(const char *message,size_t length)
         close(fd);
         return result!=0;
     }
-    // Pin one rfkill directory across type validation and the soft switch write.
-    if (length==8 && message[1]=='K' && (message[2]==1 || message[2]==2) &&
+    // Reject stale selections if a radio disappeared or its index was reused.
+    // The displayed sysfs inode is a lifetime token, not an authorization secret.
+    if (length==16 && message[1]=='K' && (message[2]==1 || message[2]==2) &&
         (message[3]==0 || message[3]==1)) {
         uint32_t index;
+        uint64_t inode=0;
         memcpy(&index,message+4,sizeof index);
-        char path[64],type[24]={0};
+        for (int i=8;i<16;i++) inode=(inode<<8)|(unsigned char)message[i];
+        char path[64],type[24]={0},soft[8]={0},hard[8]={0};
         snprintf(path,sizeof path,"/sys/class/rfkill/rfkill%u",ntohl(index));
         int dir=open(path,O_DIRECTORY|O_RDONLY|O_CLOEXEC);
         if (dir<0) return 1;
+        struct stat info;
+        int ok=0;
+        if (fstat(dir,&info) || !inode || (uint64_t)info.st_ino!=inode) goto radio_done;
         int fd=openat(dir,"type",O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
         ssize_t n=fd<0?-1:read(fd,type,sizeof type-1);
         if (fd>=0) close(fd);
-        int ok=0;
-        if (n>0 && !strcmp(type,message[2]==1?"wlan\n":"bluetooth\n")) {
-            fd=openat(dir,"soft",O_WRONLY|O_NOFOLLOW|O_CLOEXEC);
-            if (fd>=0) {
-                ok=write(fd,message[3]?"1":"0",1)==1;
-                close(fd);
-            }
+        if (n<=0 || strcmp(type,message[2]==1?"wlan\n":"bluetooth\n")) goto radio_done;
+        fd=openat(dir,"soft",O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
+        n=fd<0?-1:read(fd,soft,sizeof soft-1);
+        if (fd>=0) close(fd);
+        if (n<=0 || strcmp(soft,message[3]?"0\n":"1\n")) goto radio_done;
+        fd=openat(dir,"hard",O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
+        n=fd<0?-1:read(fd,hard,sizeof hard-1);
+        if (fd>=0) close(fd);
+        if (n<=0 || strcmp(hard,"0\n")) goto radio_done;
+        fd=openat(dir,"soft",O_WRONLY|O_NOFOLLOW|O_CLOEXEC);
+        if (fd>=0) {
+            ok=write(fd,message[3]?"1":"0",1)==1;
+            close(fd);
         }
+radio_done:
         close(dir);
         return !ok;
     }

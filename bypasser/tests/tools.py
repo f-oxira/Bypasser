@@ -212,8 +212,25 @@ with tempfile.TemporaryDirectory() as tmp:
         tools.radio_controls(channel,root)
     assert dialog.call_args_list[0].args[2]==''
     assert dialog.call_args_list[-1].args[2]=='Enable'
-    channel.sendall.assert_called_once_with(b'\0K\x01\x01\x00\x00\x00\x02')
-print('Per-adapter selection, hardware block and state readback passed.')
+    channel.sendall.assert_called_once_with(b'\0K\x01\x01\x00\x00\x00\x02'+(root/'rfkill2').stat().st_ino.to_bytes(8,'big'))
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    node=root/'rfkill2'
+    node.mkdir()
+    for key,value in dict(type='wlan',name='adapter',soft='0',hard='0').items():
+        (node/key).write_text(value)
+    channel=MagicMock()
+    channel.recv.return_value=b'\0'
+    def replace(_):
+        node.rename(root/'removed')
+        node.mkdir()
+        for key,value in dict(type='wlan',name='replacement',soft='1',hard='0').items():
+            (node/key).write_text(value)
+    channel.sendall.side_effect=replace
+    with patch.object(tools,'prompt',side_effect=['s','s','','']) as display:
+        tools.radio_controls(channel,root)
+    assert any('Change not verified' in str(call.args) for call in display.call_args_list)
+print('Per-adapter selection, hardware block, replacement and state readback passed.')
 
 # Individual properties use a fresh, read-only snapshot of PCI devices and USB
 # interfaces, excluding parent devices, serials and malformed sysfs names.
