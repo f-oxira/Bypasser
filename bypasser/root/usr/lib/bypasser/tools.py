@@ -692,9 +692,12 @@ def radio_controls(channel,root=Path('/sys/class/rfkill')):
                 result=b''
             try:
                 same=node.stat().st_ino==inode
+                observed=(manager.read(node/'type'),manager.read(node/'soft'),manager.read(node/'hard'))
+                same=bool(same and node.stat().st_ino==inode)
             except OSError:
                 same=False
-            if result!=b'\0' or not same or manager.read(node/'soft')!=str(target):
+                observed=()
+            if result!=b'\0' or not same or observed!=(kind,str(target),'0'):
                 prompt('Unavailable',['Change not verified. Refresh device list.', 'Check the hardware switch and driver.'])
 
 

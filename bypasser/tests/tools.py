@@ -260,6 +260,21 @@ with tempfile.TemporaryDirectory() as tmp:
     with patch.object(tools,'prompt',side_effect=['s','s','','']) as display:
         tools.radio_controls(channel,root)
     assert any('Change not verified' in str(call.args) for call in display.call_args_list)
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    node=root/'rfkill2'
+    node.mkdir()
+    for key,value in dict(type='wlan',name='adapter',soft='0',hard='0').items():
+        (node/key).write_text(value)
+    channel=MagicMock()
+    channel.recv.return_value=b'\0'
+    def blocked_during_change(_):
+        (node/'soft').write_text('1')
+        (node/'hard').write_text('1')
+    channel.sendall.side_effect=blocked_during_change
+    with patch.object(tools,'prompt',side_effect=['s','s','','']) as display:
+        tools.radio_controls(channel,root)
+    assert any('Change not verified' in str(call.args) for call in display.call_args_list)
 print('Per-adapter selection, hardware block, replacement and state readback passed.')
 
 # Individual properties use a fresh, read-only snapshot of PCI devices and USB
