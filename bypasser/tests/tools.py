@@ -285,8 +285,12 @@ with tempfile.TemporaryDirectory() as tmp:
     usb=root/'sys/bus/usb/devices/1-2:1.0'
     parent=root/'sys/bus/usb/devices/1-2'
     malformed=root/'sys/bus/pci/devices/not-a-device'
-    for node in (pci,usb,parent,malformed):
+    for node in (pci,parent,malformed):
         node.mkdir(parents=True)
+    (parent/'1-2:1.0').mkdir()
+    usb.symlink_to(parent/'1-2:1.0')
+    (parent/'idVendor').write_text('1d6b\n')
+    (parent/'idProduct').write_text('0002\n')
     (pci/'class').write_text('0x030000\n')
     (pci/'vendor').write_text('0x8086\n')
     (pci/'device').write_text('0x1234\n')
@@ -299,8 +303,11 @@ with tempfile.TemporaryDirectory() as tmp:
     (pci/'driver').symlink_to(driver)
     found=tools.manager.device_inventory(root)
     assert found==[{'bus':'PCI','address':'0000:00:02.0','class':'0x030000','driver':'i915','ids':'8086:1234'},
-                   {'bus':'USB','address':'1-2:1.0','class':'03','driver':'','ids':''}]
+                   {'bus':'USB','address':'1-2:1.0','class':'03','driver':'','ids':'1d6b:0002'}]
     assert 'secret-serial' not in str(found)
+    (parent/'idProduct').write_text('invalid-value')
+    assert tools.manager.device_inventory(root)[1]['ids']=='1d6b:????'
+    (parent/'idProduct').write_text('0002')
     assert 'not tested' in tools.manager.device_advice(found[0])[0]
     assert 'intentionally unbound' in tools.manager.device_advice(found[1])[1]
     with patch.object(tools,'prompt',side_effect=['>','s','', '<','']) as display:
