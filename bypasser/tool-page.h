@@ -64,6 +64,7 @@ static bool tool_page(void)
     symbol(l+9,y+25,pages[k].icon,tint);
     label(l+52,y+14,pages[k].name,2);
     if (!strcmp(pages[k].name,"Device Manager")) software_button(r-268,y+17,112,'d',"Devices",false);
+    if (!strcmp(pages[k].name,"Services Manager")) software_button(r-268,y+17,112,'d',"Details",false);
     software_button(r-146,y+17,96,'r',"Refresh",false);
     software_button(r-38,y+17,38,27,"X",false);
     bool month=!strcmp(pages[k].name,"Calendar") && h>=484 && month_view(l,y,w,h-66);

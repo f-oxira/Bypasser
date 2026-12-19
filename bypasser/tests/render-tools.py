@@ -13,7 +13,7 @@ pages = {
  'Resource Monitor': ('','Page 1 / 5','Logical CPUs: 8','RAM: 5.1 of 8.0 GiB available','Load 1/5/15 min: 0.21 / 0.30 / 0.42','DRM render nodes: 1'),
  'Event Viewer': ('Export report','Page 1 / 1','12-17 14:52 Hardware reports completed','12-17 14:47 Schedule changed','12-17 14:41 Camera capture saved','12-17 14:30 Session started'),
  'Task Scheduler': ('Cycle interval','> Hardware reports: 60 min','  Downloads scans: Off','  Storage reports: 1440 min'),
- 'Services Manager': ('Pause / allow','> Hardware reports: Allowed / 60 min','  Downloads scans: Paused / Off','  Storage reports: Allowed / 1440 min'),
+ 'Services Manager': ('@Pause / allow','> Hardware reports: Allowed / 60 min','  Downloads scans: Paused / Off','  Storage reports: Allowed / 1440 min'),
  'Startup Apps Manager': ('Pause / allow','> Hardware reports: Allowed / Off','  Downloads scans: Allowed / Off','  Package sync: Allowed','  OS checks: Allowed','  App notices: Paused'),
  'Camera': ('Start','10 seconds / Prev or Next to change','Saved in Pictures','Live studio opens the input device.'),
  'Sound Recorder': ('Start','30 seconds / Prev or Next to change','Saved in Music','Live studio opens the input device.'),

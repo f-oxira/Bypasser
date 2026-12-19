@@ -38,6 +38,8 @@ static void software_page(void)
     software_button(x+w-62,y+14,40,27,"X",false);
     if (!strcmp(dialog[0],"manage") && !strcmp(dialog[1],"Tools: Device Manager"))
         software_button(x+w-184,y+14,112,'d',"Devices",false);
+    if (!strcmp(dialog[0],"manage") && !strcmp(dialog[1],"Tools: Services Manager"))
+        software_button(x+w-184,y+14,112,'d',"Details",false);
     if (!strcmp(dialog[0],"manage")) {
         if (!strncmp(dialog[1],"Tools: ",7)) {
             label(x+20,y+60,dialog[1]+7,2);

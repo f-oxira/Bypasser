@@ -236,14 +236,15 @@ int main(int argc,char **argv)
     char *panel_fixture[]={"manage","Tools: Control Panel","Open","> System Manager\n  Device Manager"};
     init_dialog(panel_fixture); paint(); assert(hit(150,240)=='2');
     char *device_fixture[]={"manage","Tools: Device Manager","@Export report","Page 1 / 1\nWi-Fi: Detected"};
-    for (int compact=0;compact<2;compact++) {
+    char *service_fixture[]={"manage","Tools: Services Manager","@Pause / allow","> Hardware reports: Allowed / Off"};
+    for (int compact=0;compact<2;compact++) for (int service=0;service<2;service++) {
         canvas(compact?480:960,compact?400:600);
-        init_dialog(device_fixture); paint();
-        int device_button=0;
+        init_dialog(service?service_fixture:device_fixture); paint();
+        int details_button=0;
         for (int i=0;i<count;i++) if (buttons[i].key=='d') {
-            assert(hit(buttons[i].x+4,buttons[i].y+4)=='d'); device_button++;
+            assert(hit(buttons[i].x+4,buttons[i].y+4)=='d'); details_button++;
         }
-        assert(device_button==1 && action('d')==NEXT && !strcmp(answer,"d"));
+        assert(details_button==1 && action('d')==NEXT && !strcmp(answer,"d"));
         memset(answer,0,sizeof answer);
     }
     canvas(480,400); init_dialog(agenda); paint(); assert(action(27)==CANCEL);

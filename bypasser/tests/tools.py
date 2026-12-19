@@ -304,3 +304,17 @@ with patch.object(tools,'prompt',side_effect=['d','']),patch.object(tools,'devic
     tools.gui('Device Manager')
     properties.assert_called_once_with()
 print('Read-only per-device properties, hotplug refresh and troubleshooting passed.')
+
+with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
+    (tools.BASE/'interval1').write_text('60')
+    (tools.BASE/'pause1').touch()
+    with patch.object(tools,'prompt',return_value='') as display:
+        tools.service_details(1)
+    assert display.call_args.args[1]==['Downloads scans','Schedule: 60 min',
+        'Startup: Paused / session only','Requires Shield and definitions.',
+        'Configuration; not live process status.']
+    with patch.object(tools,'prompt',side_effect=['2','d','']), \
+         patch.object(tools,'service_details') as details:
+        tools.gui('Services Manager')
+    details.assert_called_once_with(1)
+print('Session-service details show dependencies without claiming live status.')

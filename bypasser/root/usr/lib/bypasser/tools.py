@@ -593,6 +593,25 @@ def task_manager():
 
 
 
+
+def service_details(index):
+    """Describe a session job's configuration, not a live process state."""
+    if not 0 <= index < len(JOBS):
+        return
+    slot=5 if index==2 else index
+    interval=manager.read(BASE/f'interval{slot}')
+    paused=(BASE/f'pause{slot}').exists()
+    schedule=(interval+' min' if valid_interval(interval) else 'Off')
+    requires=('Requires writable home directory.',
+              'Requires Shield and definitions.',
+              'Requires accessible home and system.')
+    prompt('Service details',[JOBS[index],
+           'Schedule: '+schedule,
+           'Startup: '+('Paused' if paused else 'Allowed')+' / session only',
+           requires[index],
+           'Configuration; not live process status.'])
+
+
 def device_properties(root=Path('/')):
     """Read-only per-device properties; refresh on each navigation step."""
     index = 0
@@ -780,8 +799,11 @@ def gui(title,channel=None):
             index=min(len(names)-1,index//5*5+int(key)-1)
         if key in ('<','>'):
             index=max(0,index+(step if key=='>' else -step))
-        if key=='d' and title=='Device Manager':
-            device_properties()
+        if key=='d' and title in ('Device Manager','Services Manager'):
+            if title=='Device Manager':
+                device_properties()
+            else:
+                service_details(index)
             continue
         if key=='a' and channel is not None:
             if title=='Device Manager':
