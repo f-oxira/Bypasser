@@ -333,3 +333,43 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
         tools.gui('Services Manager')
     details.assert_called_once_with(1)
 print('Session-service details show dependencies without claiming live status.')
+
+# Exercise scheduler decisions without sleeping, launching real jobs or touching
+# a real user profile. Paused jobs resume on the next poll; interval edits reset
+# their deadlines; failed jobs must not crash the worker.
+with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
+    (tools.BASE/'interval0').write_text('5')
+    (tools.BASE/'interval1').write_text('5')
+    (tools.BASE/'interval5').write_text('invalid')
+    (tools.BASE/'pause1').touch()
+    cycles=iter(range(3))
+    def tick(_):
+        cycle=next(cycles)
+        if cycle==0:
+            (tools.BASE/'pause1').unlink()
+        elif cycle==1:
+            (tools.BASE/'interval0').write_text('10')
+        else:
+            raise StopIteration
+    with patch.object(tools,'scheduled',return_value='done') as run, \
+         patch.object(tools,'event') as log, \
+         patch.object(tools.time,'monotonic',return_value=100), \
+         patch.object(tools.time,'sleep',side_effect=tick):
+        try:
+            tools.worker()
+        except StopIteration:
+            pass
+    assert [call.args[0] for call in run.call_args_list]==[0,1,0]
+    assert log.call_args_list[0].args==('Session started',)
+with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
+    (tools.BASE/'interval0').write_text('5')
+    with patch.object(tools,'scheduled',side_effect=OSError('fixture')), \
+         patch.object(tools,'event') as log, \
+         patch.object(tools.time,'monotonic',return_value=100), \
+         patch.object(tools.time,'sleep',side_effect=StopIteration):
+        try:
+            tools.worker()
+        except StopIteration:
+            pass
+    assert any(call.args==('Hardware reports failed',) for call in log.call_args_list)
+print('Session worker pause, resume, scheduling and failure isolation passed.')
