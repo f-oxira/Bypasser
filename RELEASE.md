@@ -1,7 +1,8 @@
-# Bypasser 0.2.0 · development build guide
+# Bypasser · development build guide
 
 **Not a stable release.** The version identifies a development series. Use the
-full Git revision in `release.json` to distinguish builds. No production key is
+full Git revision in `release.json` to distinguish builds. The current version
+is defined in `bypasser/root/etc/os-release`. No production key is
 in this repository. GitHub Actions artifacts are temporary, not signed releases.
 
 ## Get and check a test image
@@ -136,6 +137,10 @@ single signed release qualification. Follow the run links to see exact commits.
 
 | Evidence | What it covered |
 | --- | --- |
+| [Independent repository, fresh VM](https://github.com/f-oxira/Bypasser/actions/runs/50521732659) | Build `b6bef7a`: live desktop boot, fresh virtio installation and UEFI login, Device Manager properties navigation and simulated checks. No physical hardware or production keys. |
+| [Current disk preparation probe](https://github.com/f-oxira/Bypasser/actions/runs/50521735517) | Disposable SATA and NVMe guest disks, `b6bef7a` preparation script over earlier `cb23746` ISO. GPT, FAT32 and ext4 creation, not a full installation or physical hardware. |
+| [Encrypted owner-signed installed VM](https://github.com/f-oxira/Bypasser/actions/runs/50523747685) | `b6bef7a` ISO reused with disposable owner signing keys and OVMF variables for an encrypted installation. Does not sign the live ISO or establish production trust. |
+| [NVMe and SATA installation VMs](https://github.com/f-oxira/Bypasser/actions/runs/50522982886) | Encrypted NVMe on the `cb23746` ISO; separate [plain SATA install](https://github.com/f-oxira/Bypasser/actions/runs/50522985355) reused the same ISO. Neither is physical hardware testing. |
 | [Update Manager userspace](https://github.com/f-oxira/Bypasser/actions/runs/49875750748) | Rebuilt userspace at `6149058bb`. Signed ISO staging with a tiny test image, cache tampering, app update UI, offline release set and sandbox checks passed. No ISO produced in this run. |
 | [Combined live and installed boot](https://github.com/f-oxira/Bypasser/actions/runs/49867664711) | Fresh build `ac6c447dc`: offline Brave round trip, encrypted virtio setup, test-signed installed UKI and OVMF login on the same build. |
 | [Encrypted SATA and signed staging](https://github.com/f-oxira/Bypasser/actions/runs/49873735917) | Fresh build `c775b6eb3`: isolated release staging fixture, live Brave, AHCI SATA preparation, encrypted setup, owner-signed installed boot and Update Manager navigation. Predates the notification cache shortcut. |
