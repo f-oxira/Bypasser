@@ -138,6 +138,7 @@ single signed release qualification. Follow the run links to see exact commits.
 | Evidence | What it covered |
 | --- | --- |
 | [Independent repository, fresh VM](https://github.com/f-oxira/Bypasser/actions/runs/50521732659) | Build `b6bef7a`: live desktop boot, fresh virtio installation and UEFI login, Device Manager properties navigation and simulated checks. No physical hardware or production keys. |
+| [Session tool navigation](https://github.com/f-oxira/Bypasser/actions/runs/50522734664) | Build `1f042d9`: fresh installation and UEFI login with Device Manager properties and Services Manager details navigation. Later service-mode labelling is not covered by this run. |
 | [Current disk preparation probe](https://github.com/f-oxira/Bypasser/actions/runs/50521735517) | Disposable SATA and NVMe guest disks, `b6bef7a` preparation script over earlier `cb23746` ISO. GPT, FAT32 and ext4 creation, not a full installation or physical hardware. |
 | [Encrypted owner-signed installed VM](https://github.com/f-oxira/Bypasser/actions/runs/50523747685) | `b6bef7a` ISO reused with disposable owner signing keys and OVMF variables for an encrypted installation. Does not sign the live ISO or establish production trust. |
 | [NVMe and SATA installation VMs](https://github.com/f-oxira/Bypasser/actions/runs/50522982886) | Encrypted NVMe on the `cb23746` ISO; separate [plain SATA install](https://github.com/f-oxira/Bypasser/actions/runs/50522985355) reused the same ISO. Neither is physical hardware testing. |
