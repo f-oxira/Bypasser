@@ -26,7 +26,7 @@ def send(vm, *keys):
     time.sleep(0.25)
 
 
-def wait_screen(vm, path, color, timeout, surface='111113'):
+def wait_screen(vm, path, color, timeout, surface='17181d'):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         command(vm, 'screendump', filename=str(path))
@@ -74,13 +74,13 @@ def main():
                 command(vm, 'screendump', filename=str(out / 'system.ppm'))
                 screen = (out / 'system.ppm').read_bytes()
                 if (screen.count(bytes.fromhex('202024')) < 40000 and
-                        screen.count(bytes.fromhex('111113')) > 40000):
+                        screen.count(bytes.fromhex('17181d')) > 40000):
                     break
                 time.sleep(.25)
             else:
                 raise TimeoutError('System Manager did not return to desktop')
             send(vm, '1')
-            wait_screen(vm, out / 'terminal.ppm', 'b83413', 15, surface='080809')
+            wait_screen(vm, out / 'terminal.ppm', 'b83413', 15, surface='0c0e14')
             send(vm, 'ctrl', 'bracket_right')
             if os.environ.get('CHECK_BROWSER')=='true':
                 browser(vm,out)
