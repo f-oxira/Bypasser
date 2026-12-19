@@ -26,14 +26,22 @@ def send(vm, *keys):
     time.sleep(0.25)
 
 
-def wait_screen(vm, path, color, timeout, surface='17181d'):
+PANEL = '17181d'  # style.h: panel_color
+TERMINAL = '0c0e14'  # terminal.h: draw_terminal
+
+
+def matches_screen(frame, color, surface=PANEL):
+    return frame.count(bytes.fromhex(color)) >= 1300 and frame.count(bytes.fromhex(surface)) > 40000
+
+
+def wait_screen(vm, path, color, timeout, surface=PANEL):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         command(vm, 'screendump', filename=str(path))
         # Match the active button fill and window surface. Require the dark
         # panel as well so the firmware splash cannot satisfy this test.
         frame = path.read_bytes()
-        if frame.count(bytes.fromhex(color)) >= 1300 and frame.count(bytes.fromhex(surface)) > 40000:
+        if matches_screen(frame, color, surface):
             return
         time.sleep(1)
     resolution = frame.split(b'\n', 2)[1][:32]
@@ -74,13 +82,13 @@ def main():
                 command(vm, 'screendump', filename=str(out / 'system.ppm'))
                 screen = (out / 'system.ppm').read_bytes()
                 if (screen.count(bytes.fromhex('202024')) < 40000 and
-                        screen.count(bytes.fromhex('17181d')) > 40000):
+                        screen.count(bytes.fromhex(PANEL)) > 40000):
                     break
                 time.sleep(.25)
             else:
                 raise TimeoutError('System Manager did not return to desktop')
             send(vm, '1')
-            wait_screen(vm, out / 'terminal.ppm', 'b83413', 15, surface='0c0e14')
+            wait_screen(vm, out / 'terminal.ppm', 'b83413', 15, surface=TERMINAL)
             send(vm, 'ctrl', 'bracket_right')
             if os.environ.get('CHECK_BROWSER')=='true':
                 browser(vm,out)

@@ -3,7 +3,6 @@
 #define _GNU_SOURCE
 #include <crypt.h>
 #include <linux/fs.h>
-#include <linux/rfkill.h>
 #include <arpa/inet.h>
 #include <sys/ioctl.h>
 #include <errno.h>
@@ -213,13 +212,27 @@ static unsigned char network_request(const char *message,size_t length)
         close(fd);
         return result!=0;
     }
-    // Only WLAN and Bluetooth software switches. No caller-supplied path.
-    if (length==4 && message[1]=='K' && (message[2]==1 || message[2]==2) && (message[3]==0 || message[3]==1)) {
-        int radio_fd=open("/dev/rfkill",O_WRONLY|O_CLOEXEC|O_NOFOLLOW);
-        if (radio_fd<0) return 1;
-        struct rfkill_event event={.op=RFKILL_OP_CHANGE_ALL,.type=message[2]==1?RFKILL_TYPE_WLAN:RFKILL_TYPE_BLUETOOTH,.soft=message[3]};
-        int ok=write(radio_fd,&event,sizeof event)==sizeof event;
-        close(radio_fd);
+    // Pin one rfkill directory across type validation and the soft switch write.
+    if (length==8 && message[1]=='K' && (message[2]==1 || message[2]==2) &&
+        (message[3]==0 || message[3]==1)) {
+        uint32_t index;
+        memcpy(&index,message+4,sizeof index);
+        char path[64],type[24]={0};
+        snprintf(path,sizeof path,"/sys/class/rfkill/rfkill%u",ntohl(index));
+        int dir=open(path,O_DIRECTORY|O_RDONLY|O_CLOEXEC);
+        if (dir<0) return 1;
+        int fd=openat(dir,"type",O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
+        ssize_t n=fd<0?-1:read(fd,type,sizeof type-1);
+        if (fd>=0) close(fd);
+        int ok=0;
+        if (n>0 && !strcmp(type,message[2]==1?"wlan\n":"bluetooth\n")) {
+            fd=openat(dir,"soft",O_WRONLY|O_NOFOLLOW|O_CLOEXEC);
+            if (fd>=0) {
+                ok=write(fd,message[3]?"1":"0",1)==1;
+                close(fd);
+            }
+        }
+        close(dir);
         return !ok;
     }
     bool destination=(length==6 || length==18) && (message[1]=='X' || message[1]=='x');

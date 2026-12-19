@@ -197,3 +197,20 @@ with patch.object(sessions,'Session') as session,patch('os.getuid',return_value=
     first.close.assert_called_once()
     second.close.assert_called_once()
 print('IPPS advertisement parsing, VPN dual-stack rollback and graphical switching passed.')
+
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    for number in (1,2,3):
+        node=root/f'rfkill{number}'
+        node.mkdir()
+        for key,value in dict(type='wlan',name=f'adapter{number}',soft='0',hard=str(int(number==1))).items():
+            (node/key).write_text(value)
+    channel=MagicMock()
+    channel.recv.return_value=b'\0'
+    channel.sendall.side_effect=lambda _: (root/'rfkill2/soft').write_text('1')
+    with patch.object(tools,'prompt',side_effect=['s','>','s','s','']) as dialog:
+        tools.radio_controls(channel,root)
+    assert dialog.call_args_list[0].args[2]==''
+    assert dialog.call_args_list[-1].args[2]=='Enable'
+    channel.sendall.assert_called_once_with(b'\0K\x01\x01\x00\x00\x00\x02')
+print('Per-adapter selection, hardware block and state readback passed.')

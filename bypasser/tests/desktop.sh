@@ -9,6 +9,7 @@ gcc -Wall -Wextra -Werror -Os -static desk.c -o "$work/desk"
 gcc -Wall -Wextra -Werror -fsanitize=address,undefined -no-pie tests/desktop.c -o "$work/check"
 mkdir "$work/home"
 cp previews/settings/personalisation.png "$work/home/.sample.png"
+HOME="$work/home" python3 -B tests/boot_palette.py "$work/check"
 cd "$work/home"
 ../check
 if command -v identify >/dev/null; then

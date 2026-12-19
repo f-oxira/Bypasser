@@ -592,23 +592,41 @@ def task_manager():
                 selected=None
 
 
-def radio_controls(channel):
-    which=0
+def radio_controls(channel,root=Path('/sys/class/rfkill')):
+    index=0
     while True:
-        kind=('wlan','bluetooth')[which]
-        radios=[node for node in Path('/sys/class/rfkill').glob('rfkill*') if manager.read(node/'type')==kind]
-        blocked=any(manager.read(node/'soft')=='1' for node in radios)
-        hard=any(manager.read(node/'hard')=='1' for node in radios)
-        state='Not detected' if not radios else 'Hardware blocked' if hard else 'Disabled' if blocked else 'Enabled'
-        key=prompt('Device power',[('Wi-Fi','Bluetooth')[which],state,'Prev / Next selects device type.','Applies to all radios of this type.'],('Enable' if blocked else 'Disable') if radios and not hard else '')
+        devices=[]
+        for node in sorted(root.glob('rfkill[0-9]*')):
+            kind=manager.read(node/'type')
+            if kind in ('wlan','bluetooth') and node.name[6:].isdecimal():
+                devices.append((node,kind))
+        if not devices:
+            prompt('Device power',['No Wi-Fi or Bluetooth radios found.',
+                   'Check firmware settings and USB adapters.', 'See Driver Manager for missing bindings.'])
+            return
+        index%=len(devices)
+        node,kind=devices[index]
+        name=manager.read(node/'name') or node.name
+        soft,hard=(manager.read(node/key) for key in ('soft','hard'))
+        available=soft in ('0','1') and hard=='0'
+        state=('Disabled' if soft=='1' else 'Enabled') if available else 'Hardware blocked' if hard=='1' else 'Unavailable'
+        hint='Check physical switch or airplane key.' if hard=='1' else 'Refresh or reconnect the adapter.' if not available else 'Enable to reconnect.' if soft=='1' else 'Use Quick Settings to connect.'
+        driver=node/'device/driver'
+        binding=driver.resolve().name if driver.is_symlink() else 'See Driver Manager'
+        rows=[f'{index+1}/{len(devices)}  {kind} / {node.name}',name,'Power: '+state,
+              'Driver: '+binding,hint]
+        action='Enable' if soft=='1' else 'Disable'
+        key=prompt('Device power',rows,action if available else '')
         if not key:
             return
         if key in ('<','>'):
-            which=1-which
-        if key=='s' and radios and not hard and prompt('Confirm change',[kind,'Connections may be interrupted.'],'Confirm')=='s':
-            channel.sendall(bytes((0,ord('K'),which+1,int(not blocked))))
-            if channel.recv(1)!=b'\0':
-                prompt('Unavailable',['Cannot change radio state.'])
+            index+=1 if key=='>' else -1
+        if key=='s' and available and prompt('Confirm change',[name,node.name,'Connections may be interrupted.'],action)=='s':
+            target=int(soft=='0')
+            packet=bytes((0,ord('K'),1 if kind=='wlan' else 2,target))+int(node.name[6:]).to_bytes(4,'big')
+            channel.sendall(packet)
+            if channel.recv(1)!=b'\0' or manager.read(node/'soft')!=str(target):
+                prompt('Unavailable',['Change not verified. Refresh device list.', 'Check the hardware switch and driver.'])
 
 
 def gui(title,channel=None):
