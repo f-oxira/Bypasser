@@ -67,6 +67,8 @@ with tempfile.TemporaryDirectory() as temp:
                     part=drive/f'vda{n}'
                     part.mkdir()
                     (part/'partition').write_text(str(n))
+                    (part/'ro').write_text('0')
+                    (part/'holders').mkdir()
                     (part/'dev').write_text(f'254:{n}')
                     (part/'start').write_text(str(start))
                     sectors=1536*disk.MIB//512 if n==1 else original[0]//512-33-start
@@ -116,6 +118,24 @@ with tempfile.TemporaryDirectory() as temp:
                 (disk.BLOCK/f'vda{n}').unlink()
                 shutil.rmtree(drive/f'vda{n}')
             calls.clear()
+        # Refuse read-only, held or locally mounted partitions before mkfs.
+        for problem in ('readonly','holder','mount'):
+            def held_partition(*args,key=b''):
+                fake(*args,key=key)
+                if args[0].endswith('/sgdisk'):
+                    if problem=='readonly':
+                        (drive/'vda1/ro').write_text('1')
+                    elif problem=='holder':
+                        (drive/'vda1/holders/dm-0').touch()
+            with patch.object(disk,'verify_blank'),patch.object(disk,'run',held_partition), \
+                 patch.object(Path,'is_block_device',return_value=True), \
+                 patch.object(disk,'mounted',side_effect=lambda dev: problem=='mount'):
+                refuses(disk.format_disk,'vda',original,b'')
+            assert [Path(args[0]).name for args,key in calls]==['sgdisk']
+            for n in (1,2):
+                (disk.BLOCK/f'vda{n}').unlink()
+                shutil.rmtree(drive/f'vda{n}')
+            calls.clear()
         # If filesystem creation fails after opening LUKS, the mapping closes.
         def fail_format(*args,key=b''):
             fake(*args,key=key)
@@ -141,6 +161,16 @@ assert not writes
 wizard(b'vda',b'e',b'x'*16,b'x'*16,b'PREPARE vda',b'',b'')
 assert writes==[('vda',original,b'x'*16)]
 print('Blank-device guards, disk identity, passphrase validation and mocked LUKS2 layout passed.')
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    table=Path(tmp)/'mountinfo'
+    table.write_text('30 21 254:1 / /mnt rw - ext4 /dev/vda1 rw\n')
+    assert disk.mounted(os.makedev(254,1),table)
+    assert not disk.mounted(os.makedev(254,2),table)
+    table.write_text('invalid\n')
+    refuses(disk.mounted,os.makedev(254,1),table)
+print('Read-only, held and mounted partition guards passed.')
 
 assert disk.partition('nvme0n1',1)=='nvme0n1p1'
 assert disk.partition('sda',2)=='sda2'

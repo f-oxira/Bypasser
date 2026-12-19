@@ -89,6 +89,19 @@ def run(*args,key=b''):
                    stderr=subprocess.DEVNULL, timeout=240)
 
 
+
+def mounted(device, source=Path('/proc/self/mountinfo')):
+    """Check this mount namespace; this cannot detect mounts in other namespaces."""
+    identity=f'{os.major(device)}:{os.minor(device)}'
+    for line in source.read_text().splitlines():
+        fields=line.split()
+        if len(fields)<6:
+            raise ValueError('Mount inventory unavailable.')
+        if fields[2]==identity:
+            return True
+    return False
+
+
 def format_disk(name, original, phrase):
     verify_blank(name,original)
     if identity(name)!=original:
@@ -115,7 +128,8 @@ def format_disk(name, original, phrase):
             if (not stat.S_ISBLK(node.st_mode) or path.resolve().parent!=(BLOCK/name).resolve()
                     or value(path/'dev') != f'{os.major(node.st_rdev)}:{os.minor(node.st_rdev)}'
                     or int(value(path/'start'))!=start or value(path/'partition')!=number
-                    or not extent_ok):
+                    or value(path/'ro')!='0' or any((path/'holders').iterdir())
+                    or mounted(node.st_rdev) or not extent_ok):
                 raise ValueError('Partition layout changed.')
     recheck()
     run('/usr/sbin/mkfs.fat','-F','32',esp)
