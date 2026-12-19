@@ -1,4 +1,8 @@
-"""Read-only system inventory. No device identifiers, usernames or network names."""
+"""Read-only inventory. Exported snapshots omit device IDs and network names.
+
+The separate local device-properties view includes bus addresses and generic
+vendor/product IDs, but never serial numbers or network addresses.
+"""
 from pathlib import Path
 import os
 import json
