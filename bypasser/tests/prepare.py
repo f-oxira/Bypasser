@@ -69,6 +69,8 @@ with tempfile.TemporaryDirectory() as temp:
                     (part/'partition').write_text(str(n))
                     (part/'dev').write_text(f'254:{n}')
                     (part/'start').write_text(str(start))
+                    sectors=1536*disk.MIB//512 if n==1 else original[0]//512-33-start
+                    (part/'size').write_text(str(sectors))
                     (disk.BLOCK/part.name).symlink_to(part)
         with patch.object(disk,'verify_blank'),patch.object(disk,'run',fake),patch.object(Path,'is_block_device',return_value=True):
             (drive/'diskseq').write_text('903')
@@ -81,6 +83,52 @@ with tempfile.TemporaryDirectory() as temp:
             assert calls[2][1]==calls[3][1]==b'sample-test-password'
             assert calls[-1][0][1]=='close'
             refuses(disk.identity,'vda')
+
+        # The disk identity is checked between destructive steps. If it changes
+        # after EFI formatting, no system formatting or encryption may follow.
+        import shutil
+        for n in (1,2):
+            (disk.BLOCK/f'vda{n}').unlink()
+            shutil.rmtree(drive/f'vda{n}')
+        calls.clear()
+        def swap_after_efi(*args,key=b''):
+            fake(*args,key=key)
+            if args[0].endswith('/mkfs.fat'):
+                (drive/'diskseq').write_text('903')
+        with patch.object(disk,'verify_blank'),patch.object(disk,'run',swap_after_efi),patch.object(Path,'is_block_device',return_value=True):
+            refuses(disk.format_disk,'vda',original,b'test-password-long')
+        assert [Path(args[0]).name for args,key in calls]==['sgdisk','mkfs.fat']
+        (drive/'diskseq').write_text('902')
+        for n in (1,2):
+            (disk.BLOCK/f'vda{n}').unlink()
+            shutil.rmtree(drive/f'vda{n}')
+        calls.clear()
+        # A changed partition extent must stop before the first filesystem write.
+        for number,bad in [(1,1536*disk.MIB//512+1), (2,0), (2,original[0]//512)]:
+            def bad_extent(*args,key=b''):
+                fake(*args,key=key)
+                if args[0].endswith('/sgdisk'):
+                    (drive/f'vda{number}/size').write_text(str(bad))
+            with patch.object(disk,'verify_blank'),patch.object(disk,'run',bad_extent),patch.object(Path,'is_block_device',return_value=True):
+                refuses(disk.format_disk,'vda',original,b'')
+            assert [Path(args[0]).name for args,key in calls]==['sgdisk']
+            for n in (1,2):
+                (disk.BLOCK/f'vda{n}').unlink()
+                shutil.rmtree(drive/f'vda{n}')
+            calls.clear()
+        # If filesystem creation fails after opening LUKS, the mapping closes.
+        def fail_format(*args,key=b''):
+            fake(*args,key=key)
+            if args[0].endswith('/mke2fs'):
+                raise OSError('fixture formatting failure')
+        with patch.object(disk,'verify_blank'),patch.object(disk,'run',fail_format),patch.object(Path,'is_block_device',return_value=True):
+            try:
+                disk.format_disk('vda',original,b'test-password-long')
+                raise AssertionError('formatting failure ignored')
+            except OSError:
+                pass
+        assert calls[-1][0][1:]==('close','bypasser-prepare')
+        assert all('test-password-long' not in str(args) for args,key in calls)
 
 writes=[]
 def wizard(*replies):

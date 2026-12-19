@@ -106,9 +106,16 @@ def format_disk(name, original, phrase):
         for number, start in [('1',2048),('2',3147776)]:
             path=BLOCK/partition(name,number)
             node=(DEV/path.name).lstat()
+            sectors=int(value(path/'size'))
+            # Verify the actual extent, not just the start: a replaced or
+            # resized partition must not redirect a formatter across GPT or
+            # onto the neighbouring filesystem. GPT reserves its final 33 sectors.
+            extent_ok=(sectors==1536*MIB//512 if number=='1' else
+                       5*1024**3//512<=sectors<=original[0]//512-33-start)
             if (not stat.S_ISBLK(node.st_mode) or path.resolve().parent!=(BLOCK/name).resolve()
                     or value(path/'dev') != f'{os.major(node.st_rdev)}:{os.minor(node.st_rdev)}'
-                    or int(value(path/'start'))!=start or value(path/'partition')!=number):
+                    or int(value(path/'start'))!=start or value(path/'partition')!=number
+                    or not extent_ok):
                 raise ValueError('Partition layout changed.')
     recheck()
     run('/usr/sbin/mkfs.fat','-F','32',esp)
