@@ -100,10 +100,10 @@ def title_matches(frame, title):
         left = (w-(660 if w>=700 else 456))//2 + 20
         top = (h-374)//2 + (66 if title=='GitHub updates' else 62 if title in ('Desktop backups','Profile recovery') else 59)
         region = 360 if title in ('Desktop backups','System versions','Profile recovery') else 275
-    if title in ('Task Manager','Resource Monitor','Event Viewer'):
+    if title in ('Task Manager','Resource Monitor','Event Viewer','Device Manager','Device properties','Troubleshooting'):
         left=(w-(660 if w>=700 else 456))//2+20
         top=(h-374)//2+60
-    if title in ('Resource Monitor','Event Viewer') and w>=700 and h>=480:
+    if title in ('Resource Monitor','Event Viewer','Device Manager') and w>=700 and h>=480:
         left=(w-(860 if w>940 else w-64))//2+76
         top=(h-(540 if h>620 else h-64))//2+14
         region=355
@@ -300,6 +300,21 @@ def main():
                         panel(vm,tool,45)
                         send(vm,'esc')
                         wait_screen(vm,OUT/'tools-return.ppm','ce1028',15)
+                    # Device Manager properties are read-only; the QEMU PCI
+                    # inventory makes this deterministic and needs no hardware.
+                    send(vm,'ctrl','spc')
+                    type_line(vm,'device manager')
+                    panel(vm,'Device Manager',45)
+                    send(vm,'d')
+                    panel(vm,'Device properties',45)
+                    send(vm,'s')
+                    panel(vm,'Troubleshooting')
+                    send(vm,'esc')
+                    panel(vm,'Device properties')
+                    send(vm,'esc')
+                    panel(vm,'Device Manager')
+                    send(vm,'esc')
+                    wait_screen(vm,OUT/'tools-return.ppm','ce1028',15)
                 send(vm,'ctrl','spc')
                 type_line(vm,'update manager')
                 panel(vm,'Update Manager',45)
