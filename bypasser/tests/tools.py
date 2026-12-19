@@ -400,3 +400,33 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
             pass
     assert any(call.args==('Hardware reports failed',) for call in log.call_args_list)
 print('Session worker pause, resume, scheduling and failure isolation passed.')
+
+# Empty device views must really rescan when Refresh is selected.
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    def device_prompt(title,rows,action=''):
+        if 'No PCI devices' in rows[0]:
+            node=root/'sys/bus/pci/devices/0000:00:02.0'
+            node.mkdir(parents=True)
+            (node/'class').write_text('0x030000')
+            return 'r'
+        assert 'PCI / 0000:00:02.0' in rows[0]
+        return ''
+    with patch.object(tools,'prompt',side_effect=device_prompt) as display:
+        tools.device_properties(root)
+    assert display.call_count==2
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    def radio_prompt(title,rows,action=''):
+        if 'No Wi-Fi' in rows[0]:
+            node=root/'rfkill0'
+            node.mkdir()
+            for key,value in dict(type='wlan',name='adapter',soft='0',hard='0').items():
+                (node/key).write_text(value)
+            return 'r'
+        assert 'wlan / rfkill0' in rows[0]
+        return ''
+    with patch.object(tools,'prompt',side_effect=radio_prompt) as display:
+        tools.radio_controls(MagicMock(),root)
+    assert display.call_count==2
+print('Empty device and radio views rescan after Refresh.')

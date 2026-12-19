@@ -624,9 +624,10 @@ def device_properties(root=Path('/')):
     while True:
         devices = manager.device_inventory(root)
         if not devices:
-            prompt('Device properties', ['No PCI devices or USB interfaces found.',
-                   'Refresh or reconnect external devices.', 'Availability is not a hardware test.'])
-            return
+            if not prompt('Device properties', ['No PCI devices or USB interfaces found.',
+                          'Refresh or reconnect external devices.', 'Availability is not a hardware test.']):
+                return
+            continue
         index = min(index, len(devices)-1)
         device = devices[index]
         rows = [f"{index+1}/{len(devices)}  {device['bus']} / {device['address']}",
@@ -653,9 +654,10 @@ def radio_controls(channel,root=Path('/sys/class/rfkill')):
             if kind in ('wlan','bluetooth') and node.name[6:].isdecimal():
                 devices.append((node,kind))
         if not devices:
-            prompt('Device power',['No Wi-Fi or Bluetooth radios found.',
-                   'Check firmware settings and USB adapters.', 'See Driver Manager for missing bindings.'])
-            return
+            if not prompt('Device power',['No Wi-Fi or Bluetooth radios found.',
+                          'Check firmware settings and USB adapters.', 'See Driver Manager for missing bindings.']):
+                return
+            continue
         index%=len(devices)
         node,kind=devices[index]
         try:
