@@ -273,6 +273,8 @@ with tempfile.TemporaryDirectory() as tmp:
     for node in (pci,usb,parent,malformed):
         node.mkdir(parents=True)
     (pci/'class').write_text('0x030000\n')
+    (pci/'vendor').write_text('0x8086\n')
+    (pci/'device').write_text('0x1234\n')
     (usb/'bInterfaceClass').write_text('03\n')
     (parent/'bDeviceClass').write_text('00\n')
     (usb/'serial').write_text('secret-serial')
@@ -281,8 +283,8 @@ with tempfile.TemporaryDirectory() as tmp:
     driver.mkdir(parents=True)
     (pci/'driver').symlink_to(driver)
     found=tools.manager.device_inventory(root)
-    assert found==[{'bus':'PCI','address':'0000:00:02.0','class':'0x030000','driver':'i915'},
-                   {'bus':'USB','address':'1-2:1.0','class':'03','driver':''}]
+    assert found==[{'bus':'PCI','address':'0000:00:02.0','class':'0x030000','driver':'i915','ids':'8086:1234'},
+                   {'bus':'USB','address':'1-2:1.0','class':'03','driver':'','ids':''}]
     assert 'secret-serial' not in str(found)
     assert 'not tested' in tools.manager.device_advice(found[0])[0]
     assert 'intentionally unbound' in tools.manager.device_advice(found[1])[1]
@@ -294,7 +296,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (pci/'driver').unlink()
     (pci/'driver').symlink_to(root/'drivers/gone')
     (usb/'bInterfaceClass').unlink()
-    assert tools.manager.device_inventory(root)==[{'bus':'PCI','address':'0000:00:02.0','class':'0x030000','driver':''}]
+    assert tools.manager.device_inventory(root)==[{'bus':'PCI','address':'0000:00:02.0','class':'0x030000','driver':'','ids':'8086:1234'}]
     with patch.object(tools,'prompt',return_value='') as display:
         tools.device_properties(root/'absent')
     assert 'No PCI devices' in display.call_args.args[1][0]

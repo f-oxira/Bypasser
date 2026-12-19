@@ -606,9 +606,9 @@ def device_properties(root=Path('/')):
         device = devices[index]
         rows = [f"{index+1}/{len(devices)}  {device['bus']} / {device['address']}",
                 'Class: '+device['class'],
+                'PCI vendor:device '+device['ids'] if device['ids'] else 'USB interface / read-only',
                 'Driver: '+(device['driver'] or 'No visible binding'),
-                'Status: '+('Bound / not tested' if device['driver'] else 'Unbound / review'),
-                'Read-only; refresh after hardware changes.']
+                'Status: '+('Bound / not tested' if device['driver'] else 'Unbound / review')]
         key = prompt('Device properties', rows, 'Troubleshoot')
         if not key:
             return

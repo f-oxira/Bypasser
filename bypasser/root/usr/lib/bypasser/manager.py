@@ -140,8 +140,13 @@ def device_inventory(root=Path('/')):
                 continue
             binding = driver.resolve().name if driver.is_symlink() and driver.exists() else ''
             binding = ''.join(c if c.isascii() and (c.isalnum() or c in '_-.') else '?' for c in binding)[:30]
+            ids = []
+            if bus == 'pci':
+                for field in ('vendor', 'device'):
+                    value = read(node/field).lower().removeprefix('0x')
+                    ids.append(value if re.fullmatch(r'[0-9a-f]{4}', value) else '????')
             entries.append({'bus': bus.upper(), 'address': node.name, 'class': code,
-                            'driver': binding})
+                            'driver': binding, 'ids': ':'.join(ids)})
     return entries
 
 
