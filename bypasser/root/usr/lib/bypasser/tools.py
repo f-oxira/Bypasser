@@ -602,12 +602,13 @@ def service_details(index):
     interval=manager.read(BASE/f'interval{slot}')
     paused=(BASE/f'pause{slot}').exists()
     schedule=(interval+' min' if valid_interval(interval) else 'Off')
+    mode=('Auto paused' if valid_interval(interval) else 'Manual / auto paused') if paused else ('Automatic' if valid_interval(interval) else 'Manual only')
     requires=('Requires writable home directory.',
               'Requires Shield and definitions.',
               'Requires accessible home and system.')
     prompt('Service details',[JOBS[index],
            'Schedule: '+schedule,
-           'Startup: '+('Paused' if paused else 'Allowed')+' / session only',
+           'Mode: '+mode+' / session only',
            requires[index],
            'Configuration; not live process status.'])
 

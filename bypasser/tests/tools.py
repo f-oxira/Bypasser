@@ -333,8 +333,20 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
     with patch.object(tools,'prompt',return_value='') as display:
         tools.service_details(1)
     assert display.call_args.args[1]==['Downloads scans','Schedule: 60 min',
-        'Startup: Paused / session only','Requires Shield and definitions.',
+        'Mode: Auto paused / session only','Requires Shield and definitions.',
         'Configuration; not live process status.']
+    (tools.BASE/'pause1').unlink()
+    with patch.object(tools,'prompt',return_value='') as display:
+        tools.service_details(1)
+    assert 'Mode: Automatic / session only' in display.call_args.args[1]
+    (tools.BASE/'interval1').write_text('invalid')
+    with patch.object(tools,'prompt',return_value='') as display:
+        tools.service_details(1)
+    assert 'Mode: Manual only / session only' in display.call_args.args[1]
+    (tools.BASE/'pause1').touch()
+    with patch.object(tools,'prompt',return_value='') as display:
+        tools.service_details(1)
+    assert 'Mode: Manual / auto paused / session only' in display.call_args.args[1]
     with patch.object(tools,'prompt',side_effect=['2','d','']), \
          patch.object(tools,'service_details') as details:
         tools.gui('Services Manager')
