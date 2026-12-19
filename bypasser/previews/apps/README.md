@@ -39,7 +39,7 @@ Desktop tools use sample data; PDF Reader shows a synthetic page raster. Gmail a
 - [Remote Desktop](remote-desktop/preview.png)
 - [Resource Monitor](resource-monitor/preview.png)
 - [Screenshot Tool](screenshot-tool/preview.png)
-- [Services Manager](services-manager/preview.png)
+- [Services Manager](services-manager/preview.png) · [sample details](services-manager/details.png)
 - [Settings](settings/preview.png)
 - [Shield](shield/preview.png)
 - [Software](software/preview.png)

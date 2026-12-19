@@ -598,19 +598,24 @@ def service_details(index):
     """Describe a session job's configuration, not a live process state."""
     if not 0 <= index < len(JOBS):
         return
-    slot=5 if index==2 else index
-    interval=manager.read(BASE/f'interval{slot}')
-    paused=(BASE/f'pause{slot}').exists()
-    schedule=(interval+' min' if valid_interval(interval) else 'Off')
-    mode=('Auto paused' if valid_interval(interval) else 'Manual / auto paused') if paused else ('Automatic' if valid_interval(interval) else 'Manual only')
     requires=('Requires writable home directory.',
               'Requires Shield and definitions.',
               'Requires accessible home and system.')
-    prompt('Service details',[JOBS[index],
-           'Schedule: '+schedule,
-           'Mode: '+mode+' / session only',
-           requires[index],
-           'Configuration; not live process status.'])
+    while True:
+        slot=5 if index==2 else index
+        interval=manager.read(BASE/f'interval{slot}')
+        paused=(BASE/f'pause{slot}').exists()
+        schedule=(interval+' min' if valid_interval(interval) else 'Off')
+        mode=('Auto paused' if valid_interval(interval) else 'Manual / auto paused') if paused else ('Automatic' if valid_interval(interval) else 'Manual only')
+        key=prompt('Service details',[JOBS[index],
+               'Schedule: '+schedule,
+               'Mode: '+mode+' / session only',
+               requires[index],
+               'Configuration; not live process status.'])
+        if not key:
+            return index
+        if key in ('<','>'):
+            index=(index+(1 if key=='>' else -1))%len(JOBS)
 
 
 def device_properties(root=Path('/')):
@@ -807,7 +812,7 @@ def gui(title,channel=None):
             if title=='Device Manager':
                 device_properties()
             else:
-                service_details(index)
+                index=service_details(index)
             continue
         if key=='a' and channel is not None:
             if title=='Device Manager':

@@ -53,6 +53,11 @@ env=dict(os.environ, TOOL_TITLE='Tools: Device properties', TOOL_ACTION='Trouble
 frame=subprocess.check_output(['out/render','tool'],env=env)
 subprocess.run(['convert','-size','960x600','-depth','8','bgra:-','-alpha','off','-strip',root/'device-manager/properties.png'],input=frame,check=True)
 
+env=dict(os.environ, TOOL_TITLE='Tools: Service details', TOOL_ACTION='',
+         TOOL_ROWS='Downloads scans\nSchedule: 60 min\nMode: Auto paused / session only\nRequires Shield and definitions.\nConfiguration; not live process status.')
+frame=subprocess.check_output(['out/render','tool'],env=env)
+subprocess.run(['convert','-size','960x600','-depth','8','bgra:-','-alpha','off','-strip',root/'services-manager/details.png'],input=frame,check=True)
+
 # The media previews use generated test inputs, never a developer device.
 import math
 import struct

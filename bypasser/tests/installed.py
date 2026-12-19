@@ -320,6 +320,8 @@ def main():
                     panel(vm,'Services Manager',45)
                     send(vm,'d')
                     panel(vm,'Service details')
+                    send(vm,'shift','dot')
+                    panel(vm,'Service details')
                     send(vm,'esc')
                     panel(vm,'Services Manager')
                     send(vm,'esc')

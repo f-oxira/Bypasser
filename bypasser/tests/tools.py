@@ -347,10 +347,18 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
     with patch.object(tools,'prompt',return_value='') as display:
         tools.service_details(1)
     assert 'Mode: Manual / auto paused / session only' in display.call_args.args[1]
+    with patch.object(tools,'prompt',side_effect=['>','r','<','']) as display:
+        tools.service_details(1)
+    assert [call.args[1][0] for call in display.call_args_list]==[
+        'Downloads scans','Storage reports','Storage reports','Downloads scans']
     with patch.object(tools,'prompt',side_effect=['2','d','']), \
-         patch.object(tools,'service_details') as details:
+         patch.object(tools,'service_details',return_value=1) as details:
         tools.gui('Services Manager')
     details.assert_called_once_with(1)
+    with patch.object(tools,'prompt',side_effect=['d','>','','g','s','','']), \
+         patch.object(tools,'scheduled',return_value='done') as run:
+        tools.gui('Services Manager')
+    run.assert_called_once_with(1)
 print('Session-service details show dependencies without claiming live status.')
 
 # Exercise scheduler decisions without sleeping, launching real jobs or touching
