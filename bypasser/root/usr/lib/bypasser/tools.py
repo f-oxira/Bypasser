@@ -633,13 +633,19 @@ def radio_controls(channel,root=Path('/sys/class/rfkill')):
             return
         index%=len(devices)
         node,kind=devices[index]
-        name=manager.read(node/'name') or node.name
-        soft,hard=(manager.read(node/key) for key in ('soft','hard'))
         try:
             inode=node.stat().st_ino
         except OSError:
             inode=0
-        available=soft in ('0','1') and hard=='0' and 0<inode<2**64
+        current_kind=manager.read(node/'type')
+        name=manager.read(node/'name') or node.name
+        soft,hard=(manager.read(node/key) for key in ('soft','hard'))
+        try:
+            same=inode and node.stat().st_ino==inode
+        except OSError:
+            same=False
+        available=(current_kind==kind and same and soft in ('0','1') and
+                   hard=='0' and 0<inode<2**64)
         state=('Disabled' if soft=='1' else 'Enabled') if available else 'Hardware blocked' if hard=='1' else 'Unavailable'
         hint='Check physical switch or airplane key.' if hard=='1' else 'Refresh or reconnect the adapter.' if not available else 'Enable to reconnect.' if soft=='1' else 'Use Quick Settings to connect.'
         driver=node/'device/driver'
@@ -660,8 +666,11 @@ def radio_controls(channel,root=Path('/sys/class/rfkill')):
                 continue
             packet=(bytes((0,ord('K'),1 if kind=='wlan' else 2,target))+
                     number.to_bytes(4,'big')+inode.to_bytes(8,'big'))
-            channel.sendall(packet)
-            result=channel.recv(1)
+            try:
+                channel.sendall(packet)
+                result=channel.recv(1)
+            except OSError:
+                result=b''
             try:
                 same=node.stat().st_ino==inode
             except OSError:

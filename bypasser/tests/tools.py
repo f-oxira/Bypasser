@@ -230,6 +230,36 @@ with tempfile.TemporaryDirectory() as tmp:
     with patch.object(tools,'prompt',side_effect=['s','s','','']) as display:
         tools.radio_controls(channel,root)
     assert any('Change not verified' in str(call.args) for call in display.call_args_list)
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    node=root/'rfkill2'
+    node.mkdir()
+    for key,value in dict(type='wlan',name='adapter',soft='0',hard='0').items():
+        (node/key).write_text(value)
+    original=tools.manager.read
+    def replace_during_read(path):
+        if path==node/'name' and not (root/'removed').exists():
+            node.rename(root/'removed')
+            node.mkdir()
+            for key,value in dict(type='wlan',name='replacement',soft='0',hard='0').items():
+                (node/key).write_text(value)
+        return original(path)
+    channel=MagicMock()
+    with patch.object(tools.manager,'read',side_effect=replace_during_read), \
+         patch.object(tools,'prompt',side_effect=['s','']) as display:
+        tools.radio_controls(channel,root)
+    assert display.call_args_list[0].args[2]=='' and not channel.sendall.called
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    node=root/'rfkill2'
+    node.mkdir()
+    for key,value in dict(type='wlan',name='adapter',soft='0',hard='0').items():
+        (node/key).write_text(value)
+    channel=MagicMock()
+    channel.sendall.side_effect=BrokenPipeError()
+    with patch.object(tools,'prompt',side_effect=['s','s','','']) as display:
+        tools.radio_controls(channel,root)
+    assert any('Change not verified' in str(call.args) for call in display.call_args_list)
 print('Per-adapter selection, hardware block, replacement and state readback passed.')
 
 # Individual properties use a fresh, read-only snapshot of PCI devices and USB
