@@ -239,8 +239,8 @@ def mount_devices(root):
         return None
 
 
-def partition_observations(part, mounts):
-    """Report observed flags, not whether a partition is safe to change."""
+def block_observations(part, mounts):
+    """Report observed flags, not whether a block device is safe to change."""
     number=read(part/'dev')
     if mounts is None or not re.fullmatch(r'[0-9]+:[0-9]+',number):
         mounted='unknown'
@@ -275,6 +275,7 @@ def report(page, root=Path('/'), home=None):
                 if read(disk/'removable') == '1':
                     flags.append('removable')
                 rows.append(f'{disk.name}   /   {int(sectors)/2**21:.1f} GiB ' + ', '.join(flags))
+                rows.extend(block_observations(disk,mounts))
                 for part in sorted(disk.glob('*/partition')):
                     size = read(part.parent/'size')
                     if not size.isdecimal():
@@ -284,7 +285,7 @@ def report(page, root=Path('/'), home=None):
                         if read(holder/'dm/uuid').startswith('CRYPT-LUKS'):
                             suffix = ' / LUKS open'
                     rows.append(f'  {part.parent.name}   {int(size)/2048:.0f} MiB{suffix}')
-                    rows.extend(partition_observations(part.parent,mounts))
+                    rows.extend(block_observations(part.parent,mounts))
         return rows
     if page == 'Drivers':
         rows = ['Kernel   /   ' + platform.release()[:26]]

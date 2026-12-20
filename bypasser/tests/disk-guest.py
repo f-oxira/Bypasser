@@ -35,9 +35,14 @@ for name in ['nvme0n1','sda']:
             if mounts is None or number not in mounts:
                 raise SystemExit('Mounted partition not observed')
             part=storage.BLOCK/storage.partition(name,2)
-            if '  Mount: mounted' not in manager.partition_observations(part,mounts):
+            if '  Mount: mounted' not in manager.block_observations(part,mounts):
                 raise SystemExit('Storage report missed mounted partition')
-            report='\n'.join(manager.report('Storage'))
+            rows=manager.report('Storage')
+            disk_row=next(i for i,row in enumerate(rows) if row.startswith(name+'   /'))
+            part_row=next(i for i,row in enumerate(rows) if row.startswith('  '+device.name+'   '))
+            if rows[disk_row+1] != '  Mount: not observed' or rows[part_row+1] != '  Mount: mounted':
+                raise SystemExit('Disk and partition observations not distinct')
+            report='\n'.join(rows)
             if tmp in report or str(device) in report:
                 raise SystemExit('Storage report exposed mount details')
         finally:

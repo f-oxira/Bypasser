@@ -126,6 +126,8 @@ with tempfile.TemporaryDirectory() as tmp:
     (part/'partition').write_text('2')
     (part/'size').write_text('10485760')
     (disk/'ro').write_text('1')
+    (disk/'dev').write_text('254:0')
+    (disk/'holders').mkdir()
     rows='\n'.join(report('Storage',root,root))
     assert 'read only' in rows and '5120 MiB / LUKS open' in rows and 'DO-NOT' not in rows
     assert 'Snapshots are not safe-to-format checks.' in rows
@@ -138,6 +140,15 @@ with tempfile.TemporaryDirectory() as tmp:
     rows='\n'.join(report('Storage',root,root))
     assert 'Mount: mounted' in rows and 'Read-only: yes / Holders: present' in rows
     assert '/private' not in rows and '/secret-mount' not in rows and '/dev/vda2' not in rows
+    # A filesystem can be mounted directly on a whole disk; keep its state
+    # separate from the state of each partition.
+    mountinfo.write_text('30 21 254:0 / /direct rw - ext4 /dev/vda rw\n')
+    rows=report('Storage',root,root)
+    disk_row=next(i for i,row in enumerate(rows) if row.startswith('vda   /'))
+    part_row=next(i for i,row in enumerate(rows) if row.startswith('  vda2'))
+    assert rows[disk_row+1]=='  Mount: mounted'
+    assert rows[part_row+1]=='  Mount: not observed'
+    assert '/direct' not in '\n'.join(rows)
     mountinfo.write_text('30 21 254:2 / /mnt rw - ext4 /dev/vda2 rw\ninvalid\n')
     rows='\n'.join(report('Storage',root,root))
     assert 'Mount: unknown' in rows and 'Read-only: yes / Holders: present' in rows
