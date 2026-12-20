@@ -340,8 +340,8 @@ with tempfile.TemporaryDirectory() as tmp:
     driver.mkdir(parents=True)
     (pci/'driver').symlink_to(driver)
     found=tools.manager.device_inventory(root)
-    assert found==[{'bus':'PCI','address':'0000:00:02.0','class':'0x030000','driver':'i915','ids':'8086:1234'},
-                   {'bus':'USB','address':'1-2:1.0','class':'03','driver':'','ids':'1d6b:0002'}]
+    assert found==[{'bus':'PCI','address':'0000:00:02.0','class':'0x030000','driver':'i915','binding':'bound','ids':'8086:1234'},
+                   {'bus':'USB','address':'1-2:1.0','class':'03','driver':'','binding':'unbound','ids':'1d6b:0002'}]
     assert 'secret-serial' not in str(found)
     assert tools.manager.device_class(found[0])=='Display'
     assert tools.manager.device_class(found[1])=='HID'
@@ -379,7 +379,28 @@ with tempfile.TemporaryDirectory() as tmp:
     (pci/'driver').unlink()
     (pci/'driver').symlink_to(root/'drivers/gone')
     (usb/'bInterfaceClass').unlink()
-    assert tools.manager.device_inventory(root)==[{'bus':'PCI','address':'0000:00:02.0','class':'0x030000','driver':'','ids':'8086:1234'}]
+    assert tools.manager.device_inventory(root)==[{'bus':'PCI','address':'0000:00:02.0','class':'0x030000','driver':'','binding':'unknown','ids':'8086:1234'}]
+    with patch.object(tools,'prompt',side_effect=['s','','']) as display:
+        tools.device_properties(root)
+    assert 'Status: Unknown / refresh' in display.call_args_list[0].args[1]
+    assert 'could not be read' in str(display.call_args_list[1].args[1])
+    (pci/'driver').unlink()
+    (pci/'driver').symlink_to(pci/'driver')
+    assert tools.manager.device_inventory(root)[0]['binding']=='unknown'
+    (pci/'driver').unlink()
+    (pci/'driver').write_text('not a sysfs driver link')
+    assert tools.manager.device_inventory(root)[0]['binding']=='unknown'
+    (pci/'driver').unlink()
+    original_lstat=Path.lstat
+    def denied_lstat(path, *args, **kwargs):
+        if path==pci/'driver':
+            raise PermissionError('simulated')
+        return original_lstat(path, *args, **kwargs)
+    with patch.object(Path,'lstat',denied_lstat):
+        assert tools.manager.device_inventory(root)[0]['binding']=='unknown'
+    assert tools.manager.device_inventory(root)[0]['binding']=='unbound'
+    (pci/'vendor').write_bytes(b'\xff')
+    assert tools.manager.device_inventory(root)[0]['ids']=='????:1234'
     with patch.object(tools,'prompt',return_value='') as display:
         tools.device_properties(root/'absent')
     assert 'No PCI devices' in display.call_args.args[1][0]

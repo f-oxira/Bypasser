@@ -724,11 +724,14 @@ def device_properties(root=Path('/')):
         index = min(index, len(devices)-1)
         device = devices[index]
         selected = (device['bus'], device['address'])
+        binding = device.get('binding', 'bound' if device['driver'] else 'unbound')
+        driver_label = device['driver'] if binding == 'bound' else ('Unknown' if binding == 'unknown' else 'No visible binding')
+        status = {'bound':'Bound / not tested', 'unbound':'Unbound / review'}.get(binding, 'Unknown / refresh')
         rows = [f"{index+1}/{len(devices)}  {device['bus']} / {device['address']}",
                 'Class: '+device['class']+' / '+manager.device_class(device),
                 device['bus']+' vendor:device '+device['ids'],
-                'Driver: '+(device['driver'] or 'No visible binding'),
-                'Status: '+('Bound / not tested' if device['driver'] else 'Unbound / review')]
+                'Driver: '+driver_label,
+                'Status: '+status]
         key = prompt('Device properties', rows, 'Troubleshoot')
         if not key:
             return

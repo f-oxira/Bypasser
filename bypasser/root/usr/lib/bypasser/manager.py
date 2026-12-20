@@ -10,6 +10,7 @@ import platform
 import resource
 import re
 import shutil
+import stat
 import subprocess
 import sys
 
@@ -19,7 +20,7 @@ PAGES = ('Storage', 'Drivers', 'Security', 'Updates')
 def read(path):
     try:
         return path.read_text().strip()
-    except OSError:
+    except (OSError, UnicodeError):
         return ''
 
 
@@ -142,11 +143,28 @@ def device_inventory(root=Path('/')):
             if not re.fullmatch(r'(?:0x)?[0-9a-f]{6}' if bus=='pci' else r'(?:0x)?[0-9a-f]{2}', code):
                 continue
             driver = node/'driver'
-            # A disappeared device or missing class must not be reported as healthy.
+            # Distinguish no link from an unreadable or disappearing link. A
+            # hotplug race can invalidate any part of this point-in-time view.
             if not node.exists():
                 continue
-            binding = driver.resolve().name if driver.is_symlink() and driver.exists() else ''
-            binding = ''.join(c if c.isascii() and (c.isalnum() or c in '_-.') else '?' for c in binding)[:30]
+            binding = ''
+            state = 'unknown'
+            try:
+                mode = driver.lstat().st_mode
+            except FileNotFoundError:
+                if node.exists():
+                    state = 'unbound'
+            except OSError:
+                pass
+            else:
+                if stat.S_ISLNK(mode):
+                    try:
+                        binding = driver.resolve(strict=True).name
+                        binding = ''.join(c if c.isascii() and (c.isalnum() or c in '_-.') else '?' for c in binding)[:30]
+                        if binding:
+                            state = 'bound'
+                    except (OSError, RuntimeError):
+                        pass
             ids = []
             try:
                 parent = node if bus == 'pci' else node.resolve(strict=True).parent
@@ -157,7 +175,7 @@ def device_inventory(root=Path('/')):
                 # A USB interface can vanish as it is being enumerated.
                 continue
             entries.append({'bus': bus.upper(), 'address': node.name, 'class': code,
-                            'driver': binding, 'ids': ':'.join(ids)})
+                            'driver': binding, 'binding': state, 'ids': ':'.join(ids)})
     return entries
 
 
@@ -192,6 +210,9 @@ def device_advice(device):
         ('USB', '0e'): 'Check camera permissions and connection.',
         ('USB', 'e0'): 'Check network settings and radio power.',
     }.get((device.get('bus'), group), 'Check device power and connections.')
+    if device.get('binding') == 'unknown':
+        return ['Driver binding could not be read.', 'Refresh or reconnect the device.',
+                'Check compatibility and kernel updates.', advice]
     if not device['driver']:
         return ['No driver binding is visible.', 'Some devices are intentionally unbound.',
                 'Check compatibility and kernel updates.', advice]
