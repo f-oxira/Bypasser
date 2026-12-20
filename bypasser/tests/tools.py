@@ -321,7 +321,7 @@ with tempfile.TemporaryDirectory() as tmp:
         for driver in ('','example'):
             result=tools.manager.device_advice({'bus':bus,'class':code,'driver':driver})
             assert any(expected in line for line in result), (bus,code,result)
-            assert all(len(line)<=49 for line in result)
+            assert all(len(line)<=42 for line in result)
             assert ('not tested' in result[0]) if driver else ('intentionally unbound' in result[1])
     with patch.object(tools,'prompt',side_effect=['>','s','', '<','']) as display:
         tools.device_properties(root)

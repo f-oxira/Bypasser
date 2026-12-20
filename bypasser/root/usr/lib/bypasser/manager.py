@@ -179,7 +179,7 @@ def device_advice(device):
         return ['No driver binding is visible.', 'Some devices are intentionally unbound.',
                 'Check compatibility and kernel updates.', advice]
     return ['A driver is bound; function is not tested.', advice,
-            'Review permissions and application settings.', 'Use hardware reports for more detail.']
+            'Review permissions and app settings.', 'Use hardware reports for more detail.']
 
 
 def snapshot(root=Path('/')):
