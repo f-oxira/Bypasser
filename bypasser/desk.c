@@ -4,6 +4,7 @@
 #include <grp.h>
 #include <linux/fb.h>
 #include <linux/kd.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <sys/ioctl.h>
@@ -824,9 +825,21 @@ static int interact(int mouse,int hotkeys)
     int pressed=0;
     time_t minute=0,last_input=monotime(),power_check=0;
     bool account_dialog=dialog && !strncmp(dialog[0],"account",7);
+    bool task_dialog=dialog && !strcmp(dialog[0],"manage") && !strcmp(dialog[1],"Tools: Task Manager");
+    time_t task_due=0;
+    if (task_dialog) memset(&task_live,0,sizeof task_live);
     time_t expires=last_input+90;
     for (;;) {
         if (dialog && !strcmp(dialog[0],"studio") && access(dialog[3],R_OK)) return CANCEL;
+        if (task_dialog && monotime()>=task_due) {
+            if (!task_read_metrics("/proc",&task_live)) {
+                task_live.have_cpu=task_live.have_mem=task_live.baseline=false;
+                task_live.count=0;
+            }
+            task_live.attempted=true;
+            task_due=monotime()+1;
+            redraw=true;
+        }
         if (!signin && !dialog && !locked && monotime()>=power_check) {
             music_active();
             reminders();
@@ -852,6 +865,7 @@ static int interact(int mouse,int hotkeys)
         }
         if (banner_until>monotime() || (dialog && !strcmp(dialog[0],"mixer"))) timeout=1000;
         if (dialog && !strcmp(dialog[0],"studio")) timeout=100;
+        if (task_dialog && timeout>1000) timeout=1000;
         if (clip_panel && playing_clip>=0 && !paused) timeout=100;
         if (clip_panel && studio_page==5 && timeout>1000) timeout=1000;
         if (retry_at>monotime() || account_dialog || recovery_stage) timeout=1000;

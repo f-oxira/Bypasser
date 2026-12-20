@@ -240,7 +240,7 @@ utilities suspend the main desktop event loop; close them before walking away.
 
 | Search | What it does |
 |---|---|
-| Task Manager | Shows this user's visible processes by resident memory (MiB), PID and state. Click a row or press 1–6 to select. Sort by Name, PID, CPU or Memory. Refresh resamples CPU over 200 ms. Performance shows system totals; Startup apps opens login preferences. End task requires confirmation and sends SIGTERM, not a force kill. Save work first. |
+| Task Manager | Shows this user's visible processes by resident memory (MiB), PID and state. Click a row or press 1–6 to select. Sort by Name, PID, CPU or Memory. Refresh resamples process CPU over 200 ms; process rows are snapshots so selections stay stable. System CPU and memory update about once per second while the window is open, with short history graphs on Performance; the history resets when the view is reopened. Performance shows system totals; Startup apps opens login preferences. End task requires confirmation and sends SIGTERM, not a force kill. Save work first. |
 | Resource Monitor | Snapshot of system memory, CPU load, device counts and cumulative network traffic. |
 | Event Viewer | Search current and rotated session events and the readable tails of messages/syslog when present. No privileged log access. |
 | Task Scheduler | Enable hardware or storage reports or Shield Downloads scans at sign-in and every 1, 6 or 24 hours or a custom interval of 5 to 10080 minutes during the session. Off by default. Update Shield definitions before scanning. |

@@ -298,6 +298,32 @@ def main():
                         send(vm,'ctrl','spc')
                         type_line(vm,tool.lower())
                         panel(vm,tool,45)
+                        if tool=='Task Manager':
+                            # The aggregate graphs should gain samples while the
+                            # same window remains open, without a Refresh key.
+                            send(vm,'a')
+                            panel(vm,tool,45)
+                            time.sleep(5)
+                            graph=OUT/'task-live.ppm'
+                            command(vm,'screendump',filename=str(graph))
+                            magic,size,maxval,pixels=graph.read_bytes().split(b'\n',3)
+                            w,h=map(int,size.split())
+                            assert magic==b'P6' and maxval==b'255'
+                            tw=1120 if w>1160 else w-32
+                            th=640 if h>680 else max(400,h-16)
+                            x=(w-tw)//2; y=(h-th)//2
+                            side=176 if tw>=850 else 0
+                            left=x+side+22; right=x+tw-22
+                            gh=48 if th>=560 else 24
+                            for i,color in enumerate((bytes.fromhex('69ccff'),bytes.fromhex('bd97ff'))):
+                                top=y+110+i*(th-120)//2+42
+                                count=sum(pixels[(row*w+col)*3:(row*w+col)*3+3]==color
+                                          for row in range(top,top+gh)
+                                          for col in range(left,right))
+                                if count<4:
+                                    raise RuntimeError(f'Task live graph {i} did not accumulate samples: {count}')
+                            send(vm,'p')
+                            panel(vm,tool,45)
                         send(vm,'esc')
                         wait_screen(vm,OUT/'tools-return.ppm','ce1028',15)
                     # Device Manager properties are read-only; the QEMU PCI

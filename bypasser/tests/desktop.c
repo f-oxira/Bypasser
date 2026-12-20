@@ -678,6 +678,36 @@ int main(int argc,char **argv)
     for (int i=0;i<65;i++) action('A');
     paint(); assert(action(NEXT)==0 && too_long);
     action(127); assert(action(NEXT)==NEXT && strlen(answer)==64);
+    // Aggregate samples are live, while selectable process rows remain fixed.
+    assert(!mkdir("metric-proc",0700));
+    supply("metric-proc/stat","cpu 20 0 10 70 0 0 0 0");
+    supply("metric-proc/meminfo","MemTotal: 1000 kB\nMemAvailable: 600 kB");
+    struct task_metrics metrics={0};
+    assert(task_read_metrics("metric-proc",&metrics));
+    assert(!metrics.have_cpu && metrics.have_mem && metrics.mem==40);
+    supply("metric-proc/stat","cpu 50 0 20 130 0 0 0 0");
+    assert(task_read_metrics("metric-proc",&metrics));
+    assert(metrics.have_cpu && metrics.cpu==40 && metrics.count==2);
+    supply("metric-proc/meminfo","MemTotal: 1000 kB");
+    assert(!task_read_metrics("metric-proc",&metrics));
+    supply("metric-proc/meminfo","MemTotal: 1000 kB\nMemAvailable: 1200 kB");
+    assert(!task_read_metrics("metric-proc",&metrics));
+    supply("metric-proc/meminfo","MemTotal: 1000 kB\nMemAvailable: 600 kB");
+    supply("metric-proc/stat","cpu malformed");
+    assert(!task_read_metrics("metric-proc",&metrics));
+    for (int i=0;i<40;i++) {
+        char data[128]; snprintf(data,sizeof data,"cpu %d 0 20 130 0 0 0 0",51+i);
+        supply("metric-proc/stat",data); assert(task_read_metrics("metric-proc",&metrics));
+    }
+    task_live=metrics; task_live.attempted=true;
+    char *task[]={"manage","Tools: Task Manager","14 32 1 1 1 1 -1 0 m",
+        "Logical processors: 4\nLoad average: 0.5\nVisible processes: 1\nTotal: 1 GiB\nIn use: 0.5 GiB\nAvailable: 0.5 GiB"};
+    init_dialog(task); canvas(480,400); paint();
+    canvas(1280,720); paint();
+    task[2]="14 32 1 1 1 0 -1 0 m";
+    task[3]="demo\t700\tRunning\t2.5%\t23 MB";
+    paint(); assert(strstr(task[3],"demo\t700"));
+    unlink("metric-proc/stat"); unlink("metric-proc/meminfo"); rmdir("metric-proc");
     free(screen);
     puts("Window controls, task switching, file paging, preferences, wired controls and power checks passed.");
 }
