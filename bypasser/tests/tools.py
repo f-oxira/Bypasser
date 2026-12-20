@@ -275,6 +275,21 @@ with tempfile.TemporaryDirectory() as tmp:
     with patch.object(tools,'prompt',side_effect=['s','s','','']) as display:
         tools.radio_controls(channel,root)
     assert any('Change not verified' in str(call.args) for call in display.call_args_list)
+# Device-provided names are shown on one printable line, not interpreted as
+# additional prompt rows or terminal controls; a dangling driver is unknown.
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    node=root/'rfkill0'
+    (node/'device').mkdir(parents=True)
+    for key,value in dict(type='wlan',name='adapter\nspoof\x1b[31m',soft='0',hard='0').items():
+        (node/key).write_text(value)
+    (node/'device/driver').symlink_to(root/'missing-driver')
+    with patch.object(tools,'prompt',return_value='') as display:
+        tools.radio_controls(MagicMock(),root)
+    rows=display.call_args.args[1]
+    assert rows[1]=='adapter?spoof?[31m' and rows[3]=='Driver: See Driver Manager'
+    assert all('\n' not in row and '\x1b' not in row for row in rows)
+
 # A newly enumerated radio does not shift the selected adapter on refresh.
 with tempfile.TemporaryDirectory() as tmp:
     root=Path(tmp)

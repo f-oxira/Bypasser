@@ -745,7 +745,9 @@ def radio_controls(channel,root=Path('/sys/class/rfkill')):
         except OSError:
             inode=0
         current_kind=manager.read(node/'type')
-        name=manager.read(node/'name') or node.name
+        raw=manager.read(node/'name') or node.name
+        # sysfs labels are device-provided; keep them to one printable row.
+        name=''.join(c if ' '<=c<='~' else '?' for c in raw)[:30] or node.name
         soft,hard=(manager.read(node/key) for key in ('soft','hard'))
         try:
             same=inode and node.stat().st_ino==inode
@@ -756,7 +758,11 @@ def radio_controls(channel,root=Path('/sys/class/rfkill')):
         state=('Disabled' if soft=='1' else 'Enabled') if available else 'Hardware blocked' if hard=='1' else 'Unavailable'
         hint='Check physical switch or airplane key.' if hard=='1' else 'Refresh or reconnect the adapter.' if not available else 'Enable to reconnect.' if soft=='1' else 'Use Quick Settings to connect.'
         driver=node/'device/driver'
-        binding=driver.resolve().name if driver.is_symlink() else 'See Driver Manager'
+        try:
+            raw=driver.resolve(strict=True).name if driver.is_symlink() else ''
+        except (OSError,RuntimeError):
+            raw=''
+        binding=''.join(c if c.isascii() and (c.isalnum() or c in '_-.') else '?' for c in raw)[:30] or 'See Driver Manager'
         rows=[f'{index+1}/{len(devices)}  {kind} / {node.name}',name,'Power: '+state,
               'Driver: '+binding,hint]
         action='Enable' if soft=='1' else 'Disable'
