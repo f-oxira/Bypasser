@@ -675,7 +675,7 @@ def job_lock_snapshot(index, locks=Path('/proc/locks'), proc=Path('/proc')):
         if fd is not None:
             return 'Unknown'
         return 'Not observed'
-    except OSError:
+    except (OSError,UnicodeError):
         return 'Unknown'
     finally:
         if fd is not None:

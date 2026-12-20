@@ -452,6 +452,8 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
     (fakeproc/'42/fd/3').symlink_to(lock)
     locks.write_text(f'1: FLOCK ADVISORY WRITE 42 ff:ff:{info.st_ino} 0 EOF\n')
     assert tools.job_lock_snapshot(0,locks,fakeproc)=='Held'
+    with patch.object(tools.os,'scandir',side_effect=PermissionError):
+        assert tools.job_lock_snapshot(0,locks,fakeproc)=='Unknown'
     (fakeproc/'42/fd/3').unlink()
     assert tools.job_lock_snapshot(0,locks,fakeproc)=='Not observed'
     (fakeproc/'42/fd').rmdir()
@@ -459,6 +461,8 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
     locks.write_text(f'1: -> FLOCK ADVISORY WRITE 42 {ident} 0 EOF\n')
     assert tools.job_lock_snapshot(0,locks)=='Not observed'
     locks.write_text('1: FLOCK bad\n')
+    assert tools.job_lock_snapshot(0,locks)=='Unknown'
+    locks.write_bytes(b'\xff')
     assert tools.job_lock_snapshot(0,locks)=='Unknown'
     assert tools.job_lock_snapshot(0,tools.BASE/'missing')=='Unknown'
     assert tools.job_lock_snapshot(-1,locks)=='Unknown'
