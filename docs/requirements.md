@@ -1,0 +1,27 @@
+# Requirements and supported test configurations
+
+Bypasser 0.2.1 is experimental. **Physical minimum and recommended
+requirements are not established.** No physical boot has been verified; these
+are VM test configurations, not a hardware compatibility promise. Use only
+isolated, disposable virtual disks as described in the
+[installation guide](installation.md).
+
+| Component | Minimum supported VM test configuration | Recommended VM test configuration |
+| --- | --- | --- |
+| Architecture | x86-64 QEMU guest; software emulation is supported | x86-64 QEMU guest on a host with adequate spare capacity |
+| Memory | 4096 MiB guest RAM | 4096 MiB guest RAM, plus enough host memory for QEMU and the host OS |
+| Display and input | Standard VGA 32-bit framebuffer at least 480 × 400, virtual keyboard and PS/2 mouse | Standard VGA and virtual keyboard/mouse |
+| Live-session storage | No writable disk needed | No writable disk; keep the verified ISO in a separate directory |
+| Installation storage | One new, empty virtio disk; automated installation uses approximately 11 GiB including EFI | A new disposable 12 GiB virtio disk, as in the guide |
+| Firmware | BIOS for live ISO; x64 UEFI/OVMF for installed boot, Secure Boot off on the ordinary GRUB path | Same; private OVMF variables for each virtual machine |
+| Network | None for offline desktop and installation | None unless testing a feature that requires it |
+
+The minimum above is a **supported test baseline**, not a measured lower bound:
+less memory, other virtual hardware, other disk layouts and physical machines
+have not been established by these instructions. Disk usage grows with
+personal files and software. The automated install uses a different disk size
+from the manual example; see [VM test details](../bypasser/README.md#disposable-installation-test).
+Secure Boot with disposable owner keys is a separate experimental path; it is
+not evidence of production-key or physical firmware support. The
+[hardware verification record](../HARDWARE-VERIFICATION.md) shows remaining
+physical checks.
