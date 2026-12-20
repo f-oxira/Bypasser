@@ -93,13 +93,23 @@ def run(*args,key=b''):
 def mounted(device, source=Path('/proc/self/mountinfo')):
     """Check this mount namespace; this cannot detect mounts in other namespaces."""
     identity=f'{os.major(device)}:{os.minor(device)}'
-    for line in source.read_text().splitlines():
+    lines=source.read_text().splitlines()
+    if not lines:
+        raise ValueError('Mount inventory unavailable.')
+    found=False
+    for line in lines:
         fields=line.split()
-        if len(fields)<6:
+        try:
+            separator=fields.index('-')
+            valid=(separator>=6 and len(fields)>=separator+4
+                   and fields[0].isdecimal() and fields[1].isdecimal()
+                   and re.fullmatch(r'[0-9]+:[0-9]+',fields[2]))
+        except (ValueError, IndexError):
+            valid=False
+        if not valid:
             raise ValueError('Mount inventory unavailable.')
-        if fields[2]==identity:
-            return True
-    return False
+        found |= fields[2]==identity
+    return found
 
 
 def format_disk(name, original, phrase):

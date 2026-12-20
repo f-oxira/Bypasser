@@ -168,8 +168,12 @@ with tempfile.TemporaryDirectory() as tmp:
     table.write_text('30 21 254:1 / /mnt rw - ext4 /dev/vda1 rw\n')
     assert disk.mounted(os.makedev(254,1),table)
     assert not disk.mounted(os.makedev(254,2),table)
-    table.write_text('invalid\n')
-    refuses(disk.mounted,os.makedev(254,1),table)
+    for bad in ('', 'invalid\n', '30 21 unknown / /mnt rw - ext4 /dev/vda1 rw\n',
+                '30 21 254:1 / /mnt rw ext4 /dev/vda1 rw\n',
+                '30 21 254:1 / /mnt rw - ext4\n',
+                '30 21 254:1 / /mnt rw - ext4 /dev/vda1 rw\ninvalid\n'):
+        table.write_text(bad)
+        refuses(disk.mounted,os.makedev(254,1),table)
 print('Read-only, held and mounted partition guards passed.')
 
 assert disk.partition('nvme0n1',1)=='nvme0n1p1'
