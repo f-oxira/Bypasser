@@ -142,6 +142,7 @@ single signed release qualification. Follow the run links to see exact commits.
 
 | Evidence | What it covered |
 | --- | --- |
+| [Task Manager live metrics and graphs](https://github.com/f-oxira/Bypasser/actions/runs/50662459078) | Build `132c2dc`: fresh disposable UEFI installation and graphical Task Manager CPU/memory graphs accumulate samples without Refresh. Process metrics additionally exercised in a [networkless guest](https://github.com/f-oxira/Bypasser/actions/runs/50661801564), not physical hardware. |
 | [Independent repository, fresh VM](https://github.com/f-oxira/Bypasser/actions/runs/50521732659) | Build `b6bef7a`: live desktop boot, fresh virtio installation and UEFI login, Device Manager properties navigation and simulated checks. No physical hardware or production keys. |
 | [Session tool navigation](https://github.com/f-oxira/Bypasser/actions/runs/50522734664) | Build `1f042d9`: fresh installation and UEFI login with Device Manager properties and Services Manager details navigation. Later service-mode labelling is not covered by this run. |
 | [Current disk preparation probe](https://github.com/f-oxira/Bypasser/actions/runs/50521735517) | Disposable SATA and NVMe guest disks, `b6bef7a` preparation script over earlier `cb23746` ISO. GPT, FAT32 and ext4 creation, not a full installation or physical hardware. |

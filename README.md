@@ -28,7 +28,7 @@ Start with the [build and usage guide](bypasser/README.md). The project builds i
 
 ## Trying it safely
 
-Start with the [VM setup, download verification and troubleshooting guide](RELEASE.md) or review the [development test evidence](RELEASE.md#development-validation-record).
+Start with the [VM installation guide](docs/installation.md), [user manual](docs/user-manual.md), and [troubleshooting and recovery guide](docs/recovery.md). For download verification, see the [development build guide](RELEASE.md); review the [test evidence](RELEASE.md#development-validation-record).
 
 On an x86-64 Linux build machine, follow the dependency list in `bypasser/README.md` and the manual `Bypasser live ISO` workflow. Build from the project directory:
 

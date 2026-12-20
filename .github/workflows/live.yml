@@ -77,7 +77,13 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          sparse-checkout: bypasser
+          sparse-checkout: |
+            bypasser
+            docs
+            README.md
+            RELEASE.md
+            SECURITY.md
+      - run: python3 -B bypasser/tests/documentation.py
       - run: sudo apt-get update && sudo apt-get install -y xorriso squashfs-tools nftables python3-cryptography busybox-static libcrypt-dev dbus-daemon dbus-bin wpasupplicant xvfb xauth libxtst-dev libx11-dev ffmpeg
       - run: gcc -Wall -Wextra -Werror -Os bypasser/tests/clipboard.c -lX11 -lXtst -o /tmp/clipboard && timeout 20 xvfb-run -a /tmp/clipboard
       - run: ./bypasser/tests/ci-check.sh sudo unshare -mnfp --mount-proc python3 bypasser/tests/firewall.py
