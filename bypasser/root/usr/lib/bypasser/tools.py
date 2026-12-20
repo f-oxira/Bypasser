@@ -660,7 +660,7 @@ def device_properties(root=Path('/')):
         device = devices[index]
         selected = (device['bus'], device['address'])
         rows = [f"{index+1}/{len(devices)}  {device['bus']} / {device['address']}",
-                'Class: '+device['class'],
+                'Class: '+device['class']+' / '+manager.device_class(device),
                 device['bus']+' vendor:device '+device['ids'],
                 'Driver: '+(device['driver'] or 'No visible binding'),
                 'Status: '+('Bound / not tested' if device['driver'] else 'Unbound / review')]

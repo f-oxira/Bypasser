@@ -158,6 +158,20 @@ def device_inventory(root=Path('/')):
     return entries
 
 
+
+def device_class(device):
+    """Return a broad class hint; subclasses and device models may vary."""
+    code = device.get('class', '').removeprefix('0x')
+    bus = device.get('bus')
+    group = code[:2] if bus == 'PCI' and len(code) == 6 else code
+    labels = {('PCI','01'):'Storage', ('PCI','02'):'Network',
+              ('PCI','03'):'Display', ('PCI','04'):'Multimedia',
+              ('PCI','0c'):'Serial bus', ('USB','01'):'Audio',
+              ('USB','03'):'HID', ('USB','08'):'Storage',
+              ('USB','0e'):'Video', ('USB','e0'):'Wireless'}
+    return labels.get((bus,group),'Other / unknown')
+
+
 def device_advice(device):
     """Suggestions, not a diagnosis; an unbound endpoint may be intentional."""
     code = device.get('class', '').removeprefix('0x')
@@ -168,7 +182,7 @@ def device_advice(device):
         ('PCI', '01'): 'Check storage connection and disk health.',
         ('PCI', '02'): 'Check network settings and radio power.',
         ('PCI', '03'): 'Check display connection and resolution.',
-        ('PCI', '04'): 'Check sound settings and input access.',
+        ('PCI', '04'): 'Check media settings and device access.',
         ('USB', '01'): 'Check sound settings and input access.',
         ('USB', '03'): 'Check input settings and connections.',
         ('USB', '08'): 'Safely reconnect removable storage.',

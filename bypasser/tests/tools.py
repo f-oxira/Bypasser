@@ -305,6 +305,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert found==[{'bus':'PCI','address':'0000:00:02.0','class':'0x030000','driver':'i915','ids':'8086:1234'},
                    {'bus':'USB','address':'1-2:1.0','class':'03','driver':'','ids':'1d6b:0002'}]
     assert 'secret-serial' not in str(found)
+    assert tools.manager.device_class(found[0])=='Display'
+    assert tools.manager.device_class(found[1])=='HID'
+    assert tools.manager.device_class({'bus':'USB','class':'ff'})=='Other / unknown'
     (parent/'idProduct').write_text('invalid-value')
     assert tools.manager.device_inventory(root)[1]['ids']=='1d6b:????'
     (parent/'idProduct').write_text('0002')
@@ -328,6 +331,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'USB / 1-2:1.0' in display.call_args_list[1].args[1][0]
     assert 'intentionally unbound' in str(display.call_args_list[2].args[1])
     assert 'PCI / 0000:00:02.0' in display.call_args_list[4].args[1][0]
+    assert 'Class: 0x030000 / Display' in display.call_args_list[4].args[1]
     (pci/'driver').unlink()
     (pci/'driver').symlink_to(root/'drivers/gone')
     (usb/'bInterfaceClass').unlink()

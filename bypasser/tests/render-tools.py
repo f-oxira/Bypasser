@@ -49,7 +49,7 @@ for name, (action,*rows) in pages.items():
 
 # Illustrative PCI properties only; this is not a detected or verified device.
 env=dict(os.environ, TOOL_TITLE='Tools: Device properties', TOOL_ACTION='Troubleshoot',
-         TOOL_ROWS='1/8  PCI / 0000:00:02.0\nClass: 0x030000\nPCI vendor:device 1af4:1050\nDriver: virtio-pci\nStatus: Bound / not tested')
+         TOOL_ROWS='1/8  PCI / 0000:00:02.0\nClass: 0x030000 / Display\nPCI vendor:device 1af4:1050\nDriver: virtio-pci\nStatus: Bound / not tested')
 frame=subprocess.check_output(['out/render','tool'],env=env)
 subprocess.run(['convert','-size','960x600','-depth','8','bgra:-','-alpha','off','-strip',root/'device-manager/properties.png'],input=frame,check=True)
 
