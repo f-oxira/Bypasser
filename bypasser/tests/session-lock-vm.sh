@@ -14,6 +14,8 @@ sed 's@exec switch_root /mnt /sbin/init@exec /bin/sh /probe.sh@' "$src/root/init
 chmod 755 override/init
 cp "$src/root/usr/lib/bypasser/"{tools,manager,printing}.py override/session-test/
 cp "$src/tests/session-lock-guest.py" override/session-test/guest.py
+# Compile the current Task Manager sampler; the guest ISO is intentionally older.
+(cd "$src" && gcc -Wall -Wextra -Werror -Os -static tests/task-live-guest.c -o "$work/override/session-test/task-live-probe")
 cat >override/probe.sh <<'PROBE'
 set -e
 /bin/busybox cp -r /session-test /mnt/
@@ -31,7 +33,7 @@ START
 timeout 420 qemu-system-x86_64 -m 2048 -cpu max -display none -serial file:console -nic none -no-reboot \
     -cdrom "$iso" -kernel linux -initrd ram.gz -append 'quiet console=ttyS0' || :
 tail -c 3000 console
-if ! grep -q BYPASSER_SESSION_LOCK_OK console; then
+if ! grep -q BYPASSER_SESSION_LOCK_OK console || ! grep -q BYPASSER_TASK_LIVE_OK console; then
     # Surface guest diagnostics as check annotations for remote CI debugging.
     tail -n 30 console | tr -cd '\11\12\15\40-\176' | while IFS= read -r line; do
         printf '::error::VM probe: %s\n' "${line//%/percent}"

@@ -24,7 +24,7 @@ on:
         type: boolean
         default: false
       session_probe:
-        description: With install_run, check session job locks in a networkless live guest
+        description: With install_run, check session job locks and live task metrics in a networkless guest
         type: boolean
         default: false
       browser_probe:
@@ -310,7 +310,7 @@ jobs:
         if: ${{ inputs.disk_probe }}
         run: |
           ./bypasser/tests/ci-check.sh ./bypasser/tests/disk-probe.sh
-      - name: Check session job locking in a networkless guest
+      - name: Check session job locking and live task metrics in a networkless guest
         if: ${{ inputs.session_probe }}
         run: ./bypasser/tests/ci-check.sh ./bypasser/tests/session-lock-vm.sh
       - name: Check browser rendering in a networkless guest

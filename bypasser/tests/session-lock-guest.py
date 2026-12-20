@@ -39,4 +39,5 @@ with tempfile.TemporaryDirectory() as tmp:
         raise SystemExit('Released lock still observed')
     if tools.scheduled(2) is not None or not (tools.BASE/'storage.txt').is_file():
         raise SystemExit('Job did not run after lock release')
+subprocess.run(['/session-test/task-live-probe'],check=True,timeout=15)
 print('BYPASSER_SESSION_LOCK_OK',flush=True)
