@@ -621,15 +621,21 @@ def service_details(index):
 def device_properties(root=Path('/')):
     """Read-only per-device properties; refresh on each navigation step."""
     index = 0
+    selected = None
     while True:
         devices = manager.device_inventory(root)
         if not devices:
+            selected = None
             if not prompt('Device properties', ['No PCI devices or USB interfaces found.',
                           'Refresh or reconnect external devices.', 'Availability is not a hardware test.']):
                 return
             continue
+        if selected is not None:
+            index = next((i for i, item in enumerate(devices)
+                          if (item['bus'], item['address']) == selected), index)
         index = min(index, len(devices)-1)
         device = devices[index]
+        selected = (device['bus'], device['address'])
         rows = [f"{index+1}/{len(devices)}  {device['bus']} / {device['address']}",
                 'Class: '+device['class'],
                 device['bus']+' vendor:device '+device['ids'],
@@ -640,6 +646,7 @@ def device_properties(root=Path('/')):
             return
         if key in ('<','>'):
             index = (index+(1 if key=='>' else -1)) % len(devices)
+            selected = (devices[index]['bus'], devices[index]['address'])
         elif key == 's':
             prompt('Troubleshooting', [device['bus']+' / '+device['address'],
                    *manager.device_advice(device)])

@@ -335,6 +335,16 @@ with tempfile.TemporaryDirectory() as tmp:
     with patch.object(tools,'prompt',return_value='') as display:
         tools.device_properties(root/'absent')
     assert 'No PCI devices' in display.call_args.args[1][0]
+# Keep the selected address across a refresh that inserts another device.
+a={'bus':'PCI','address':'0000:00:02.0','class':'0x030000','driver':'','ids':'????:????'}
+b={**a,'address':'0000:00:03.0'}
+c={**a,'address':'0000:00:01.0'}
+with patch.object(tools.manager,'device_inventory',side_effect=[[a,b],[a,b],[c,a,b],[c,a,b]]), \
+     patch.object(tools,'prompt',side_effect=['>','r','<','']) as display:
+    tools.device_properties()
+assert '0000:00:03.0' in display.call_args_list[2].args[1][0]
+assert '0000:00:02.0' in display.call_args_list[3].args[1][0]
+
 with patch.object(tools,'prompt',side_effect=['d','']),patch.object(tools,'device_properties') as properties:
     tools.gui('Device Manager')
     properties.assert_called_once_with()
