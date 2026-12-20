@@ -295,7 +295,14 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/firmware"
           "$RUNNER_TEMP/firmware/bin/pip" install virt-firmware==26.12
           echo "$RUNNER_TEMP/firmware/bin" >> "$GITHUB_PATH"
-      - run: python3 bypasser/release.py verify
+      - name: Verify downloaded artifact integrity and source revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.install_run }}
+        run: |
+          revision=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq .head_sha)
+          python3 bypasser/release.py verify bypasser/out --revision "$revision"
+          (cd bypasser/out && sha512sum -c SHA512SUMS)
       - uses: actions/download-artifact@v7
         if: ${{ inputs.slot_baseline }}
         with:

@@ -13,9 +13,12 @@ in this repository. GitHub Actions artifacts are temporary, not signed releases.
 2. Download `bypasser-live` into a new folder. Extract the ZIP. Keep
    `bypasser.iso`, `release.json` and `SHA512SUMS` together. These filenames
    deliberately differ from the input archives in the source checkout.
-3. From a trusted checkout run `python3 bypasser/release.py verify /path/to/folder`
-   (Python 3.11+). Alternatively, in the extracted directory run
-   `sha512sum -c SHA512SUMS` and compare the revision with the intended commit.
+3. Obtain the intended full 40-character lowercase Git commit independently.
+   From a trusted checkout run `python3 bypasser/release.py verify /path/to/folder
+   --revision FULL_COMMIT` (Python 3.11+). This checks both files and compares
+   the metadata revision. Alternatively, in the extracted directory run
+   `sha512sum -c SHA512SUMS` and compare `release.json`'s revision with the
+   intended commit yourself. Stop if a check fails or a file is missing.
 4. A checksum detects damage, not a malicious replacement of both image and
    checksum. For a signed image, use the separately authenticated release key
    and [signature instructions](SECURITY.md#signed-catalogues-and-release-images).
