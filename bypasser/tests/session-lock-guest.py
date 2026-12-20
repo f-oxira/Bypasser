@@ -1,0 +1,39 @@
+"""Exercise the current session-job lock code inside a disposable live VM."""
+from pathlib import Path
+import os
+import subprocess
+import sys
+import tempfile
+
+if not Path('/session-lock-test').is_file() or not Path('/live/linux').is_file():
+    raise SystemExit('Missing disposable guest marker')
+# Exercise a regular-user session, not a privileged daemon.
+os.setgroups([])
+os.setgid(1000)
+os.setuid(1000)
+os.environ['HOME']='/tmp'
+sys.path.insert(0,'/session-test')
+import tools
+
+with tempfile.TemporaryDirectory() as tmp:
+    tools.BASE=Path(tmp)
+    script=('import fcntl,sys; '
+            'f=open(sys.argv[1],"w"); fcntl.flock(f,fcntl.LOCK_EX); '
+            'print("ready",flush=True); sys.stdin.read(1)')
+    with subprocess.Popen([sys.executable,'-c',script,str(tools.BASE/'job-2.lock')],
+                          stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as job:
+        if job.stdout.readline().strip()!='ready':
+            raise SystemExit('Locking child did not start')
+        if tools.job_lock_snapshot(2)!='Held':
+            raise SystemExit('Held lock not observed')
+        if tools.scheduled(2)!='Already running.':
+            raise SystemExit('Overlapping job was not rejected')
+        job.stdin.write('x')
+        job.stdin.flush()
+        if job.wait(timeout=10):
+            raise SystemExit('Locking child failed')
+    if tools.job_lock_snapshot(2)!='Not observed':
+        raise SystemExit('Released lock still observed')
+    if tools.scheduled(2) is not None or not (tools.BASE/'storage.txt').is_file():
+        raise SystemExit('Job did not run after lock release')
+print('BYPASSER_SESSION_LOCK_OK',flush=True)

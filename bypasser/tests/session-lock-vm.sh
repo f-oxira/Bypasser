@@ -1,0 +1,34 @@
+#!/bin/bash
+# A networkless live VM; no host mounts, writable disks, or physical devices.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+src=$PWD
+iso=$src/out/bypasser.iso
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+xorriso -osirrox on -indev "$iso" -extract /boot/linux linux -extract /boot/root.gz ram.gz
+chmod u+w ram.gz
+mkdir -p override/session-test
+sed 's@exec switch_root /mnt /sbin/init@exec /bin/sh /probe.sh@' "$src/root/init" > override/init
+chmod 755 override/init
+cp "$src/root/usr/lib/bypasser/"{tools,manager,printing}.py override/session-test/
+cp "$src/tests/session-lock-guest.py" override/session-test/guest.py
+cat >override/probe.sh <<'PROBE'
+set -e
+/bin/busybox cp -r /session-test /mnt/
+/bin/busybox touch /mnt/session-lock-test
+/bin/busybox cp /test-start /mnt/
+exec switch_root /mnt /bin/sh /test-start
+PROBE
+cat >override/test-start <<'START'
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+/bin/busybox chmod 1777 /tmp
+/usr/bin/python3 -I -u /session-test/guest.py || echo 'Guest session-lock checks failed'
+/bin/busybox poweroff -f
+START
+(cd override && find . | cpio -o -H newc --owner=0:0 | gzip -1) >>ram.gz
+timeout 420 qemu-system-x86_64 -m 2048 -cpu max -display none -serial file:console -nic none -no-reboot \
+    -cdrom "$iso" -kernel linux -initrd ram.gz -append 'quiet console=ttyS0' || :
+tail -c 3000 console
+grep -q BYPASSER_SESSION_LOCK_OK console

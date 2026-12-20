@@ -23,6 +23,10 @@ on:
         description: With install_run, check disposable blank SATA and NVMe files in a networkless guest
         type: boolean
         default: false
+      session_probe:
+        description: With install_run, check session job locks in a networkless live guest
+        type: boolean
+        default: false
       browser_probe:
         description: With install_run, test browser rendering only using an instrumented guest and current policy
         type: boolean
@@ -271,7 +275,7 @@ jobs:
             packages+=(cpio squashfs-tools python3-cryptography e2fsprogs openssl libcrypt-dev ovmf grub-efi-amd64-bin grub-common gdisk dosfstools mtools)
           elif [[ "${{ inputs.browser_probe }}" == true ]]; then
             packages+=(shared-mime-info cpio mtools grub-common grub-pc-bin python3-cryptography)
-          elif [[ "${{ inputs.disk_probe }}" == true ]]; then
+          elif [[ "${{ inputs.disk_probe }}" == true || "${{ inputs.session_probe }}" == true ]]; then
             packages+=(cpio gdisk)
           else
             packages+=(ovmf gdisk dosfstools e2fsprogs tesseract-ocr)
@@ -306,6 +310,9 @@ jobs:
         if: ${{ inputs.disk_probe }}
         run: |
           ./bypasser/tests/ci-check.sh ./bypasser/tests/disk-probe.sh
+      - name: Check session job locking in a networkless guest
+        if: ${{ inputs.session_probe }}
+        run: ./bypasser/tests/ci-check.sh ./bypasser/tests/session-lock-vm.sh
       - name: Check browser rendering in a networkless guest
         if: ${{ inputs.browser_probe }}
         run: |
@@ -316,7 +323,7 @@ jobs:
           fi
       - if: ${{ inputs.guard_probe }}
         run: ./bypasser/tests/ci-check.sh ./bypasser/tests/guard-vm.sh
-      - if: ${{ !inputs.guard_probe && !inputs.browser_probe && !inputs.disk_probe && !inputs.slot_baseline }}
+      - if: ${{ !inputs.guard_probe && !inputs.browser_probe && !inputs.disk_probe && !inputs.session_probe && !inputs.slot_baseline }}
         run: ./bypasser/tests/ci-check.sh timeout 2100 python3 bypasser/tests/installed.py
         env:
           INSTALL_BUS: ${{ inputs.install_bus }}
