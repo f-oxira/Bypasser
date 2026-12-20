@@ -15,6 +15,15 @@ os.environ['HOME']='/tmp'
 sys.path.insert(0,'/session-test')
 import tools
 
+# Inspect actual guest PCI/USB sysfs as the unprivileged desktop user. This
+# verifies observation only, not functioning hardware or successful binding.
+rows=tools.manager.report('Drivers',Path('/'),Path('/tmp'))
+if not any(row.startswith('PCI   /') for row in rows) or not any(row.startswith('USB   /') for row in rows):
+    raise SystemExit('Driver report missing PCI or USB summary')
+if not any(item['bus']=='USB' for item in tools.manager.device_inventory(Path('/'))):
+    raise SystemExit('Emulated USB interface missing from inventory')
+print('BYPASSER_DRIVER_REPORT_OK',flush=True)
+
 with tempfile.TemporaryDirectory() as tmp:
     tools.BASE=Path(tmp)
     script=('import fcntl,sys; '
