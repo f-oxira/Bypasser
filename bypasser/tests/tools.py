@@ -310,6 +310,19 @@ with tempfile.TemporaryDirectory() as tmp:
     (parent/'idProduct').write_text('0002')
     assert 'not tested' in tools.manager.device_advice(found[0])[0]
     assert 'intentionally unbound' in tools.manager.device_advice(found[1])[1]
+    # Bus class is only a troubleshooting hint, never a claim of health.
+    for bus,code,expected in [('PCI','0x020000','network settings'),
+                              ('PCI','0x030000','display connection'),
+                              ('USB','03','input settings'),
+                              ('USB','08','removable storage'),
+                              ('USB','0e','camera permissions'),
+                              ('USB','e0','network settings'),
+                              ('USB','ff','power and connections')]:
+        for driver in ('','example'):
+            result=tools.manager.device_advice({'bus':bus,'class':code,'driver':driver})
+            assert any(expected in line for line in result), (bus,code,result)
+            assert all(len(line)<=49 for line in result)
+            assert ('not tested' in result[0]) if driver else ('intentionally unbound' in result[1])
     with patch.object(tools,'prompt',side_effect=['>','s','', '<','']) as display:
         tools.device_properties(root)
     assert 'USB / 1-2:1.0' in display.call_args_list[1].args[1][0]

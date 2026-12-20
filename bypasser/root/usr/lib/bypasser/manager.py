@@ -160,10 +160,25 @@ def device_inventory(root=Path('/')):
 
 def device_advice(device):
     """Suggestions, not a diagnosis; an unbound endpoint may be intentional."""
+    code = device.get('class', '').removeprefix('0x')
+    # PCI class is the first byte of a six-digit code; USB interfaces expose
+    # their one-byte class directly. A class is a hint, not identification.
+    group = code[:2] if device.get('bus') == 'PCI' and len(code) == 6 else code
+    advice = {
+        ('PCI', '01'): 'Check storage connection and disk health.',
+        ('PCI', '02'): 'Check network settings and radio power.',
+        ('PCI', '03'): 'Check display connection and resolution.',
+        ('PCI', '04'): 'Check sound settings and input access.',
+        ('USB', '01'): 'Check sound settings and input access.',
+        ('USB', '03'): 'Check input settings and connections.',
+        ('USB', '08'): 'Safely reconnect removable storage.',
+        ('USB', '0e'): 'Check camera permissions and connection.',
+        ('USB', 'e0'): 'Check network settings and radio power.',
+    }.get((device.get('bus'), group), 'Check device power and connections.')
     if not device['driver']:
         return ['No driver binding is visible.', 'Some devices are intentionally unbound.',
-                'Check compatibility and kernel updates.', 'Reconnect external devices if safe.']
-    return ['A driver is bound; function is not tested.', 'Check device power and connections.',
+                'Check compatibility and kernel updates.', advice]
+    return ['A driver is bound; function is not tested.', advice,
             'Review permissions and application settings.', 'Use hardware reports for more detail.']
 
 
