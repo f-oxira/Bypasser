@@ -275,6 +275,29 @@ with tempfile.TemporaryDirectory() as tmp:
     with patch.object(tools,'prompt',side_effect=['s','s','','']) as display:
         tools.radio_controls(channel,root)
     assert any('Change not verified' in str(call.args) for call in display.call_args_list)
+# A newly enumerated radio does not shift the selected adapter on refresh.
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    def make_radio(number):
+        node=root/f'rfkill{number}'
+        node.mkdir()
+        for key,value in dict(type='wlan',name=f'adapter{number}',soft='0',hard='0').items():
+            (node/key).write_text(value)
+    make_radio(2)
+    make_radio(3)
+    calls=[]
+    def hotplug(title,rows,action=''):
+        calls.append(rows)
+        if len(calls)==1:
+            return '>'
+        if len(calls)==2:
+            make_radio(1)
+            return 'r'
+        assert 'wlan / rfkill3' in rows[0]
+        return ''
+    with patch.object(tools,'prompt',side_effect=hotplug):
+        tools.radio_controls(MagicMock(),root)
+    assert len(calls)==3
 print('Per-adapter selection, hardware block, replacement and state readback passed.')
 
 # Individual properties use a fresh, read-only snapshot of PCI devices and USB

@@ -721,6 +721,7 @@ def device_properties(root=Path('/')):
 
 def radio_controls(channel,root=Path('/sys/class/rfkill')):
     index=0
+    selected=None
     while True:
         devices=[]
         for node in sorted(root.glob('rfkill[0-9]*')):
@@ -728,12 +729,17 @@ def radio_controls(channel,root=Path('/sys/class/rfkill')):
             if kind in ('wlan','bluetooth') and node.name[6:].isdecimal():
                 devices.append((node,kind))
         if not devices:
+            selected=None
             if not prompt('Device power',['No Wi-Fi or Bluetooth radios found.',
                           'Check firmware settings and USB adapters.', 'See Driver Manager for missing bindings.']):
                 return
             continue
+        if selected is not None:
+            index=next((i for i,(node,kind) in enumerate(devices)
+                        if (node.name,kind)==selected), index)
         index%=len(devices)
         node,kind=devices[index]
+        selected=(node.name,kind)
         try:
             inode=node.stat().st_ino
         except OSError:
@@ -758,7 +764,8 @@ def radio_controls(channel,root=Path('/sys/class/rfkill')):
         if not key:
             return
         if key in ('<','>'):
-            index+=1 if key=='>' else -1
+            index=(index+(1 if key=='>' else -1))%len(devices)
+            selected=(devices[index][0].name,devices[index][1])
         if key=='s' and available and prompt('Confirm change',[name,node.name,'Connections may be interrupted.'],action)=='s':
             target=int(soft=='0')
             number=int(node.name[6:])
