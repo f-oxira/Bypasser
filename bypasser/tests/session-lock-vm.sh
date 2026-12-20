@@ -31,4 +31,10 @@ START
 timeout 420 qemu-system-x86_64 -m 2048 -cpu max -display none -serial file:console -nic none -no-reboot \
     -cdrom "$iso" -kernel linux -initrd ram.gz -append 'quiet console=ttyS0' || :
 tail -c 3000 console
-grep -q BYPASSER_SESSION_LOCK_OK console
+if ! grep -q BYPASSER_SESSION_LOCK_OK console; then
+    # Surface guest diagnostics as check annotations for remote CI debugging.
+    tail -n 30 console | tr -cd '\11\12\15\40-\176' | while IFS= read -r line; do
+        printf '::error::VM probe: %s\n' "${line//%/percent}"
+    done
+    exit 1
+fi
