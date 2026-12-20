@@ -310,6 +310,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert tools.manager.device_class({'bus':'USB','class':'ff'})=='Other / unknown'
     (parent/'idProduct').write_text('invalid-value')
     assert tools.manager.device_inventory(root)[1]['ids']=='1d6b:????'
+    (pci/'class').write_text('0x03')
+    assert [item['bus'] for item in tools.manager.device_inventory(root)]==['USB']
+    (pci/'class').write_text('0x030000')
+    (usb/'bInterfaceClass').write_text('030000')
+    assert [item['bus'] for item in tools.manager.device_inventory(root)]==['PCI']
+    (usb/'bInterfaceClass').write_text('03')
     (parent/'idProduct').write_text('0002')
     assert 'not tested' in tools.manager.device_advice(found[0])[0]
     assert 'intentionally unbound' in tools.manager.device_advice(found[1])[1]

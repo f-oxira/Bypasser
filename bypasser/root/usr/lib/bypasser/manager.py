@@ -136,7 +136,9 @@ def device_inventory(root=Path('/')):
             if not re.fullmatch(pattern, node.name):
                 continue
             code = read(node/class_field).lower()
-            if not re.fullmatch(r'(?:0x)?[0-9a-f]{2,6}', code):
+            # PCI class includes base, subclass and programming-interface bytes;
+            # USB interface class is exactly one byte. Reject partial reads.
+            if not re.fullmatch(r'(?:0x)?[0-9a-f]{6}' if bus=='pci' else r'(?:0x)?[0-9a-f]{2}', code):
                 continue
             driver = node/'driver'
             # A disappeared device or missing class must not be reported as healthy.
