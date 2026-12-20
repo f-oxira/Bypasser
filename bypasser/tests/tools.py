@@ -394,6 +394,16 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
         return 'complete'
     with patch.object(tools,'_run_scheduled',side_effect=nested):
         assert tools.scheduled(0)=='complete'
+    def other_process(index):
+        script=("import sys; from pathlib import Path; "
+                "sys.path.insert(0,sys.argv[1]); import tools; "
+                "tools.BASE=Path(sys.argv[2]); "
+                "assert tools.scheduled(0)=='Already running.'")
+        tools.subprocess.run([sys.executable,'-c',script,sys.path[0],str(tools.BASE)],
+                             check=True,timeout=10)
+        return 'complete'
+    with patch.object(tools,'_run_scheduled',side_effect=other_process):
+        assert tools.scheduled(0)=='complete'
     with patch.object(tools,'_run_scheduled',side_effect=ValueError('failed')):
         try:
             tools.scheduled(0)
