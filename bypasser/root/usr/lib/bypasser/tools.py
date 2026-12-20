@@ -617,8 +617,52 @@ def task_manager():
 
 
 
+
+def job_lock_snapshot(index, locks=Path('/proc/locks')):
+    """Observe cooperating job locks without acquiring one or delaying a job.
+
+    This is a momentary advisory-lock observation, not process health. Lock
+    tables may be inaccessible or filtered by the caller's PID namespace.
+    """
+    if not isinstance(index,int) or not 0<=index<len(JOBS):
+        return 'Unknown'
+    fd=None
+    try:
+        fd=os.open(BASE/f'job-{index}.lock',os.O_RDONLY|os.O_NONBLOCK|os.O_NOFOLLOW|os.O_CLOEXEC)
+        file=os.fstat(fd)
+        if not stat.S_ISREG(file.st_mode):
+            return 'Unknown'
+        target=(os.major(file.st_dev),os.minor(file.st_dev),file.st_ino)
+        for line in locks.read_text().splitlines():
+            fields=line.split()
+            # Waiting entries are not held locks. Ignore other lock types.
+            if len(fields)>1 and fields[1]=='->':
+                continue
+            if len(fields)>1 and fields[1]=='FLOCK':
+                if len(fields)<8:
+                    return 'Unknown'
+                try:
+                    major,minor,inode=fields[5].split(':')
+                    device=(int(major,16),int(minor,16),int(inode))
+                except ValueError:
+                    return 'Unknown'
+                if device==target:
+                    return 'Held'
+        return 'Not observed'
+    except FileNotFoundError:
+        # A missing lock table cannot establish even an approximate status.
+        if fd is not None:
+            return 'Unknown'
+        return 'Not observed'
+    except OSError:
+        return 'Unknown'
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
 def service_details(index):
-    """Describe a session job's configuration, not a live process state."""
+    """Show session configuration and a snapshot of the cooperative lock."""
     if not 0 <= index < len(JOBS):
         return
     requires=('Requires writable home directory.',
@@ -634,7 +678,7 @@ def service_details(index):
                'Schedule: '+schedule,
                'Mode: '+mode+' / session only',
                requires[index],
-               'Configuration; not live process status.'])
+               'Job lock: '+job_lock_snapshot(index)+' / snapshot'])
         if not key:
             return index
         if key in ('<','>'):

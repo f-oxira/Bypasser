@@ -367,7 +367,7 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
         tools.service_details(1)
     assert display.call_args.args[1]==['Downloads scans','Schedule: 60 min',
         'Mode: Auto paused / session only','Requires Shield and definitions.',
-        'Configuration; not live process status.']
+        'Job lock: Not observed / snapshot']
     (tools.BASE/'pause1').unlink()
     with patch.object(tools,'prompt',return_value='') as display:
         tools.service_details(1)
@@ -392,7 +392,37 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
          patch.object(tools,'scheduled',return_value='done') as run:
         tools.gui('Services Manager')
     run.assert_called_once_with(1)
-print('Session-service details show dependencies without claiming live status.')
+print('Session-service details show configuration and dependencies.')
+
+# A lock snapshot observes without taking a lock or starting a job. A missing
+# lock file differs from a missing lock table, and symlinks are never followed.
+with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
+    import fcntl
+    locks=tools.BASE/'proc-locks'
+    locks.write_text('')
+    assert tools.job_lock_snapshot(0,locks)=='Not observed'
+    lock=tools.BASE/'job-0.lock'
+    lock.touch()
+    info=lock.stat()
+    ident=f'{os.major(info.st_dev):x}:{os.minor(info.st_dev):x}:{info.st_ino}'
+    locks.write_text(f'1: FLOCK ADVISORY WRITE 42 {ident} 0 EOF\n')
+    assert tools.job_lock_snapshot(0,locks)=='Held'
+    locks.write_text(f'1: -> FLOCK ADVISORY WRITE 42 {ident} 0 EOF\n')
+    assert tools.job_lock_snapshot(0,locks)=='Not observed'
+    locks.write_text('1: FLOCK bad\n')
+    assert tools.job_lock_snapshot(0,locks)=='Unknown'
+    assert tools.job_lock_snapshot(0,tools.BASE/'missing')=='Unknown'
+    assert tools.job_lock_snapshot(-1,locks)=='Unknown'
+    with lock.open('r') as held:
+        fcntl.flock(held,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        assert tools.job_lock_snapshot(0)=='Held'
+        with patch.object(tools,'prompt',return_value='') as display:
+            tools.service_details(0)
+        assert 'Job lock: Held / snapshot' in display.call_args.args[1]
+    lock.unlink()
+    lock.symlink_to(locks)
+    assert tools.job_lock_snapshot(0,locks)=='Unknown'
+print('Session job advisory-lock snapshots passed.')
 
 # A manual run and worker run cannot overlap the same job. Locks are
 # per job and released after exceptions; the file remains to avoid unlink races.
@@ -408,6 +438,7 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
         script=("import sys; from pathlib import Path; "
                 "sys.path.insert(0,sys.argv[1]); import tools; "
                 "tools.BASE=Path(sys.argv[2]); "
+                "assert tools.job_lock_snapshot(0)=='Held'; "
                 "assert tools.scheduled(0)=='Already running.'")
         tools.subprocess.run([sys.executable,'-c',script,sys.path[0],str(tools.BASE)],
                              check=True,timeout=10)
