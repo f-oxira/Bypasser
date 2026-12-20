@@ -247,6 +247,20 @@ int main(int argc,char **argv)
         assert(details_button==1 && action('d')==NEXT && !strcmp(answer,"d"));
         memset(answer,0,sizeof answer);
     }
+    char *video_fixture[]={"manage","Tools: Device properties","@Troubleshoot","USB / 1-2:1.0\nUSB video: Allowed"};
+    for (int compact=0;compact<2;compact++) {
+        canvas(compact?480:960,compact?400:600);
+        init_dialog(video_fixture); paint();
+        int video_button=0;
+        for (int i=0;i<count;i++) if (buttons[i].key=='g') {
+            assert(hit(buttons[i].x+4,buttons[i].y+4)=='g'); video_button++;
+        }
+        assert(video_button==1 && action('g')==NEXT && !strcmp(answer,"g"));
+        memset(answer,0,sizeof answer);
+        video_fixture[2]="Troubleshoot"; paint();
+        for (int i=0;i<count;i++) assert(buttons[i].key!='g');
+        video_fixture[2]="@Troubleshoot";
+    }
     canvas(480,400); init_dialog(agenda); paint(); assert(action(27)==CANCEL);
     dialog=NULL;
     assert(!mkdir(".local",0700) && !mkdir(".local/share",0700) && !mkdir(".local/share/applications",0700));

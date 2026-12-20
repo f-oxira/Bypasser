@@ -198,11 +198,69 @@ static unsigned change_password(const char *packet,size_t n,time_t now)
     return replace_password(next)?0:1;
 }
 
+// USB interface names are kernel identifiers, not paths. Limit the grammar to
+// bus-port[.port]*:configuration.interface and never accept separators or
+// traversal components. Only video interfaces can be controlled below.
+static bool usb_interface_name(const char *s)
+{
+    if (!s || !*s || strlen(s)>40) return false;
+    const char *p=s;
+    if (*p<'0' || *p>'9') return false;
+    while (*p>='0' && *p<='9') p++;
+    if (*p++!='-' || *p<'0' || *p>'9') return false;
+    while (*p>='0' && *p<='9') p++;
+    while (*p=='.') {
+        p++;
+        if (*p<'0' || *p>'9') return false;
+        while (*p>='0' && *p<='9') p++;
+    }
+    if (*p++!=':' || *p<'0' || *p>'9') return false;
+    while (*p>='0' && *p<='9') p++;
+    if (*p++!='.' || *p<'0' || *p>'9') return false;
+    while (*p>='0' && *p<='9') p++;
+    return !*p;
+}
+
+static unsigned char usb_video_request(const char *message,size_t length)
+{
+    // NUL, opcode, target, 8-byte inode, NUL-terminated interface name.
+    if (length<15 || length>52 || message[0] || message[1]!='k' ||
+        (message[2]!=0 && message[2]!=1) || message[length-1] ||
+        strlen(message+11)!=length-12 || !usb_interface_name(message+11)) return 1;
+    uint64_t inode=0;
+    for (int i=3;i<11;i++) inode=(inode<<8)|(unsigned char)message[i];
+    if (!inode) return 1;
+    int parent=open("/sys/bus/usb/devices",O_RDONLY|O_DIRECTORY|O_CLOEXEC);
+    if (parent<0) return 1;
+    // Entries in /sys/bus/usb/devices are kernel-provided symlinks.
+    int dir=openat(parent,message+11,O_RDONLY|O_DIRECTORY|O_CLOEXEC);
+    close(parent);
+    if (dir<0) return 1;
+    struct stat info;
+    char klass[8]={0},state[8]={0};
+    int ok=0;
+    if (fstat(dir,&info) || (uint64_t)info.st_ino!=inode) goto video_done;
+    int fd=openat(dir,"bInterfaceClass",O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
+    ssize_t n=fd<0?-1:read(fd,klass,sizeof klass-1);
+    if (fd>=0) close(fd);
+    if (n<=0 || strcmp(klass,"0e\n")) goto video_done;
+    fd=openat(dir,"authorized",O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
+    n=fd<0?-1:read(fd,state,sizeof state-1);
+    if (fd>=0) close(fd);
+    if (n<=0 || strcmp(state,message[2]?"0\n":"1\n")) goto video_done;
+    fd=openat(dir,"authorized",O_WRONLY|O_CLOEXEC|O_NOFOLLOW);
+    if (fd>=0) { ok=write(fd,message[2]?"1":"0",1)==1; close(fd); }
+video_done:
+    close(dir);
+    return !ok;
+}
+
 // No user-supplied command or path. Only the already authenticated desktop
 // can launch the fixed radio panels, request DHCP, or disconnect our lease.
 static unsigned char network_request(const char *message,size_t length)
 {
     char name[16]={0};
+    if (length>=2 && message[1]=='k') return usb_video_request(message,length);
     if (length==2 && message[1]=='O') {
         // Owner only. Fixed mount and range; the filesystem selects free blocks.
         int fd=open("/",O_RDONLY|O_DIRECTORY|O_CLOEXEC);

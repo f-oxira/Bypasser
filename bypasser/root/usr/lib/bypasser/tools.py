@@ -2,6 +2,7 @@
 import http.client
 import fcntl
 import os
+import re
 from pathlib import Path
 import signal
 import stat
@@ -706,8 +707,51 @@ def service_details(index):
             index=(index+(1 if key=='>' else -1))%len(JOBS)
 
 
-def device_properties(root=Path('/')):
-    """Read-only per-device properties; refresh on each navigation step."""
+def usb_video_state(device,root):
+    """One video interface only; this snapshot is not a physical identity."""
+    if (device.get('bus')!='USB' or device.get('class','').removeprefix('0x')!='0e'):
+        return None
+    address=device.get('address','')
+    if len(address)>40 or not re.fullmatch(r'[0-9]+-[0-9]+(?:\.[0-9]+)*:[0-9]+\.[0-9]+',address):
+        return None
+    node=root/'sys/bus/usb/devices'/address
+    try:
+        inode=node.stat().st_ino
+        klass=manager.read(node/'bInterfaceClass')
+        authorized=manager.read(node/'authorized')
+        if not 0<inode<2**64 or node.stat().st_ino!=inode:
+            return None
+    except OSError:
+        return None
+    if klass!='0e' or authorized not in ('0','1'):
+        return None
+    return inode,int(authorized)
+
+
+def change_usb_video(channel,device,root,state):
+    """Ask the owner gate to set a confirmed interface state, then read back."""
+    inode,authorized=state
+    target=1-authorized
+    action='Allow' if target else 'Block'
+    if prompt('Confirm change',[device['address'],
+              'Allow or block this video interface.',
+              'Camera functions may be interrupted.',
+              'Allowing may require driver rescan.'],action)!='s':
+        return
+    packet=(bytes((0,ord('k'),target))+inode.to_bytes(8,'big')+
+            device['address'].encode('ascii')+b'\0')
+    try:
+        channel.sendall(packet)
+        result=channel.recv(1)
+    except (OSError,UnicodeError):
+        result=b''
+    if result!=b'\0' or usb_video_state(device,root)!=(inode,target):
+        prompt('Unavailable',['Change not verified. Refresh device list.',
+               'Reconnect the device if necessary.'])
+
+
+def device_properties(root=Path('/'),channel=None):
+    """Per-device properties; owner-only USB video authorization is optional."""
     index = 0
     selected = None
     while True:
@@ -727,17 +771,20 @@ def device_properties(root=Path('/')):
         binding = device.get('binding', 'bound' if device['driver'] else 'unbound')
         driver_label = device['driver'] if binding == 'bound' else ('Unknown' if binding == 'unknown' else 'No visible binding')
         status = {'bound':'Bound / not tested', 'unbound':'Unbound / review'}.get(binding, 'Unknown / refresh')
+        power = usb_video_state(device,root) if channel is not None else None
         rows = [f"{index+1}/{len(devices)}  {device['bus']} / {device['address']}",
                 'Class: '+device['class']+' / '+manager.device_class(device),
                 device['bus']+' vendor:device '+device['ids'],
                 'Driver: '+driver_label,
-                'Status: '+status]
-        key = prompt('Device properties', rows, 'Troubleshoot')
+                ('USB video: '+('Allowed' if power[1] else 'Blocked')+' / '+status if power else 'Status: '+status)]
+        key = prompt('Device properties', rows, '@Troubleshoot' if power else 'Troubleshoot')
         if not key:
             return
         if key in ('<','>'):
             index = (index+(1 if key=='>' else -1)) % len(devices)
             selected = (devices[index]['bus'], devices[index]['address'])
+        elif key == 'g' and power is not None:
+            change_usb_video(channel,device,root,power)
         elif key == 's':
             prompt('Troubleshooting', [device['bus']+' / '+device['address'],
                    *manager.device_advice(device)])
@@ -923,7 +970,10 @@ def gui(title,channel=None):
             index=max(0,index+(step if key=='>' else -step))
         if key=='d' and title in ('Device Manager','Services Manager'):
             if title=='Device Manager':
-                device_properties()
+                if channel is None:
+                    device_properties()
+                else:
+                    device_properties(channel=channel)
             else:
                 index=service_details(index)
             continue

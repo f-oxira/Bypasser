@@ -419,6 +419,50 @@ with patch.object(tools,'prompt',side_effect=['d','']),patch.object(tools,'devic
     properties.assert_called_once_with()
 print('Read-only per-device properties, hotplug refresh and troubleshooting passed.')
 
+# Owner-only USB video interface authorization. Other classes and standard
+# sessions never expose the power control. Changes require confirmation and
+# a successful inode/state readback after the gate reply.
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    parent=root/'sys/bus/usb/devices/1-2'
+    node=parent/'1-2:1.0'
+    node.mkdir(parents=True)
+    (parent/'idVendor').write_text('1234')
+    (parent/'idProduct').write_text('5678')
+    (node/'bInterfaceClass').write_text('0e\n')
+    (node/'authorized').write_text('1\n')
+    (parent.parent/'1-2:1.0').symlink_to(node)
+    item=tools.manager.device_inventory(root)[0]
+    state=tools.usb_video_state(item,root)
+    assert state==(node.stat().st_ino,1)
+    assert tools.usb_video_state({**item,'address':'../invalid'},root) is None
+    assert tools.usb_video_state({**item,'class':'03'},root) is None
+    class VideoChannel:
+        def __init__(self,change=True): self.packet=b''; self.change=change
+        def sendall(self,packet):
+            self.packet=packet
+            if self.change: (node/'authorized').write_text(str(packet[2])+'\n')
+        def recv(self,n): return b'\0'
+    channel=VideoChannel()
+    with patch.object(tools,'prompt',side_effect=['g','s','']) as display:
+        tools.device_properties(root,channel)
+    assert display.call_args_list[0].args[2]=='@Troubleshoot'
+    assert channel.packet[:3]==b'\0k\0' and channel.packet[11:]==b'1-2:1.0\0'
+    assert int.from_bytes(channel.packet[3:11],'big')==state[0]
+    assert tools.usb_video_state(item,root)==(state[0],0)
+    with patch.object(tools,'prompt',side_effect=['g','']) as display:
+        tools.device_properties(root)
+    assert display.call_args_list[0].args[2]=='Troubleshoot'
+    channel=VideoChannel(False)
+    with patch.object(tools,'prompt',side_effect=['s','']) as display:
+        tools.change_usb_video(channel,item,root,(state[0],0))
+    assert display.call_args_list[-1].args[0]=='Unavailable'
+    channel=VideoChannel()
+    with patch.object(tools,'prompt',return_value=''):
+        tools.change_usb_video(channel,item,root,(state[0],0))
+    assert not channel.packet
+print('Owner USB video confirmation, scope, packet and state readback passed.')
+
 with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
     (tools.BASE/'interval1').write_text('60')
     (tools.BASE/'pause1').touch()

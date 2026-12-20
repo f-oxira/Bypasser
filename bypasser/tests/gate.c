@@ -61,6 +61,43 @@ static void radio_fixture(void)
     puts("Per-radio gate rejects stale, blocked and malformed requests.");
 }
 
+static void usb_video_fixture(void)
+{
+    const char *base="/sys/bus/usb/devices/1-2.3:1.0";
+    assert(!mkdir(base,0755));
+    fixture_value("/sys/bus/usb/devices/1-2.3:1.0/bInterfaceClass","0e\n");
+    fixture_value("/sys/bus/usb/devices/1-2.3:1.0/authorized","1\n");
+    struct stat info; assert(!stat(base,&info));
+    unsigned char request[64]={0,'k',0};
+    uint64_t inode=info.st_ino;
+    for (int i=10;i>=3;i--) { request[i]=inode&255; inode>>=8; }
+    strcpy((char *)request+11,"1-2.3:1.0");
+    size_t length=11+strlen((char *)request+11)+1;
+    assert(!usb_interface_name("../../shadow") && !usb_interface_name("1-2:1.0/../../x"));
+    assert(!usb_interface_name("1-2:1") && usb_interface_name("1-2.3:1.0"));
+    assert(usb_video_request((char *)request,length-1));
+    request[10]^=1; assert(usb_video_request((char *)request,length)); request[10]^=1;
+    request[2]=2; assert(usb_video_request((char *)request,length)); request[2]=0;
+    fixture_value("/sys/bus/usb/devices/1-2.3:1.0/bInterfaceClass","03\n");
+    assert(usb_video_request((char *)request,length));
+    fixture_value("/sys/bus/usb/devices/1-2.3:1.0/bInterfaceClass","0e\n");
+    assert(!network_request((char *)request,length));
+    char value[3]={0};
+    int fd=open("/sys/bus/usb/devices/1-2.3:1.0/authorized",O_RDONLY);
+    assert(fd>=0 && read(fd,value,2)==2 && !close(fd) && !strcmp(value,"0\n"));
+    assert(usb_video_request((char *)request,length)); // no stale repeat
+    request[2]=1; assert(!usb_video_request((char *)request,length));
+    assert(!unlink("/sys/bus/usb/devices/1-2.3:1.0/authorized"));
+    assert(!symlink("/etc/shadow","/sys/bus/usb/devices/1-2.3:1.0/authorized"));
+    assert(usb_video_request((char *)request,length));
+    assert(!rename(base,"/sys/bus/usb/devices/old"));
+    assert(!mkdir(base,0755));
+    fixture_value("/sys/bus/usb/devices/1-2.3:1.0/bInterfaceClass","0e\n");
+    fixture_value("/sys/bus/usb/devices/1-2.3:1.0/authorized","0\n");
+    assert(usb_video_request((char *)request,length)); // replaced inode
+    puts("USB video authorization rejects stale and non-video interfaces.");
+}
+
 int main(int argc,char **argv)
 {
     assert(argc==2);
@@ -70,6 +107,7 @@ int main(int argc,char **argv)
     close(slave);
     assert(!chroot(argv[1]) && !chdir("/") && account());
     radio_fixture();
+    usb_video_fixture();
     assert(attempt("wrong",100)==2);
     assert(attempt("wrong",102)==2);
     assert(attempt("wrong",104)==30);
