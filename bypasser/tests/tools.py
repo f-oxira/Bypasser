@@ -445,6 +445,17 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
     ident=f'{os.major(info.st_dev):x}:{os.minor(info.st_dev):x}:{info.st_ino}'
     locks.write_text(f'1: FLOCK ADVISORY WRITE 42 {ident} 0 EOF\n')
     assert tools.job_lock_snapshot(0,locks)=='Held'
+    # Overlayfs can expose the same inode under a different device number in
+    # /proc/locks. Resolve the owning process's fd without taking a lock.
+    fakeproc=tools.BASE/'fakeproc'
+    (fakeproc/'42/fd').mkdir(parents=True)
+    (fakeproc/'42/fd/3').symlink_to(lock)
+    locks.write_text(f'1: FLOCK ADVISORY WRITE 42 ff:ff:{info.st_ino} 0 EOF\n')
+    assert tools.job_lock_snapshot(0,locks,fakeproc)=='Held'
+    (fakeproc/'42/fd/3').unlink()
+    assert tools.job_lock_snapshot(0,locks,fakeproc)=='Not observed'
+    (fakeproc/'42/fd').rmdir()
+    assert tools.job_lock_snapshot(0,locks,fakeproc)=='Unknown'
     locks.write_text(f'1: -> FLOCK ADVISORY WRITE 42 {ident} 0 EOF\n')
     assert tools.job_lock_snapshot(0,locks)=='Not observed'
     locks.write_text('1: FLOCK bad\n')

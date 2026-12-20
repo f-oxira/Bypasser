@@ -618,7 +618,7 @@ def task_manager():
 
 
 
-def job_lock_snapshot(index, locks=Path('/proc/locks')):
+def job_lock_snapshot(index, locks=Path('/proc/locks'), proc=Path('/proc')):
     """Observe cooperating job locks without acquiring one or delaying a job.
 
     This is a momentary advisory-lock observation, not process health. Lock
@@ -633,6 +633,7 @@ def job_lock_snapshot(index, locks=Path('/proc/locks')):
         if not stat.S_ISREG(file.st_mode):
             return 'Unknown'
         target=(os.major(file.st_dev),os.minor(file.st_dev),file.st_ino)
+        uncertain=False
         for line in locks.read_text().splitlines():
             fields=line.split()
             # Waiting entries are not held locks. Ignore other lock types.
@@ -648,7 +649,27 @@ def job_lock_snapshot(index, locks=Path('/proc/locks')):
                     return 'Unknown'
                 if device==target:
                     return 'Held'
-        return 'Not observed'
+                # Overlayfs may report the upper filesystem's device in
+                # /proc/locks while stat() reports the overlay's device. Resolve
+                # candidate owners' descriptors without taking a lock ourselves.
+                if device[2]==target[2]:
+                    pid=fields[4]
+                    if not pid.isascii() or not pid.isdecimal() or int(pid)==0:
+                        uncertain=True
+                        continue
+                    try:
+                        with os.scandir(proc/pid/'fd') as descriptors:
+                            for descriptor in descriptors:
+                                try:
+                                    opened=descriptor.stat(follow_symlinks=True)
+                                except OSError:
+                                    uncertain=True
+                                    continue
+                                if (opened.st_dev,opened.st_ino)==(file.st_dev,file.st_ino):
+                                    return 'Held'
+                    except OSError:
+                        uncertain=True
+        return 'Unknown' if uncertain else 'Not observed'
     except FileNotFoundError:
         # A missing lock table cannot establish even an approximate status.
         if fd is not None:
