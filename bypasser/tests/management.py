@@ -22,6 +22,24 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'Live session' in report('Storage', root, root)[0]
     assert 'Kernel' in report('Drivers', root, root)[0]
 
+# A hot-unplugged, malformed or looping driver link must not crash Driver Manager.
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    devices=root/'sys/bus/pci/devices'
+    for name in ('bound','broken','loop','unbound','malformed'):
+        (devices/name).mkdir(parents=True)
+    driver=root/'drivers/example'
+    driver.mkdir(parents=True)
+    (devices/'bound/driver').symlink_to(driver)
+    (devices/'broken/driver').symlink_to(root/'missing')
+    (devices/'loop/driver').symlink_to(devices/'loop/driver')
+    (devices/'malformed/driver').write_text('not a link')
+    rows=report('Drivers',root,root)
+    assert 'PCI   /   5 devices, 1 drivers' in rows
+    assert '3 binding(s) unknown / refresh' in rows and 'example' in rows
+    assert 'missing' not in rows
+print('Driver report tolerates broken and malformed binding links.')
+
 left,right=socket.socketpair(type=socket.SOCK_SEQPACKET)
 with left,right:
     def show(title, message, info=False):

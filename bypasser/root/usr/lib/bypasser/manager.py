@@ -312,9 +312,31 @@ def report(page, root=Path('/'), home=None):
         rows = ['Kernel   /   ' + platform.release()[:26]]
         for bus in ('pci','usb'):
             devices = list((root/'sys/bus'/bus/'devices').glob('*'))
-            drivers = sorted({(p/'driver').resolve().name for p in devices if (p/'driver').is_symlink()})
+            drivers = set()
+            uncertain = 0
+            for device in devices:
+                link = device/'driver'
+                try:
+                    mode = link.lstat().st_mode
+                    if not stat.S_ISLNK(mode):
+                        uncertain += 1
+                        continue
+                    name = link.resolve(strict=True).name
+                    name = ''.join(c if c.isascii() and (c.isalnum() or c in '_-.') else '?' for c in name)[:30]
+                    if not name:
+                        uncertain += 1
+                    else:
+                        drivers.add(name)
+                except FileNotFoundError:
+                    # Missing link is normally unbound; a broken target is unknown.
+                    if link.is_symlink() or not device.exists():
+                        uncertain += 1
+                except (OSError, RuntimeError):
+                    uncertain += 1
             rows.append(f'{bus.upper()}   /   {len(devices)} devices, {len(drivers)} drivers')
-            rows.extend(drivers)
+            if uncertain:
+                rows.append(f'{uncertain} binding(s) unknown / refresh')
+            rows.extend(sorted(drivers))
         return rows
     if page == 'Security':
         return ['Firewall startup: ' + ('Loaded' if (root/'run/firewall-ready').exists() else 'Not confirmed'),
