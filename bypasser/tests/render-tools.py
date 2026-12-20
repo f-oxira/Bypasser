@@ -18,7 +18,7 @@ pages = {
  'Camera': ('Start','10 seconds / Prev or Next to change','Saved in Pictures','Live studio opens the input device.'),
  'Sound Recorder': ('Start','30 seconds / Prev or Next to change','Saved in Music','Live studio opens the input device.'),
  'Device Manager': ('@Export report','Page 1 / 5','Secure Boot: Enabled','Storage: Detected','Framebuffer: Detected','Wi-Fi: Detected'),
- 'Disk Management': ('Export report','Page 1 / 2','Installed system','System: 82.0 of 128.0 GiB free','Home: 82.0 of 128.0 GiB free','nvme0n1   128.0 GiB'),
+ 'Disk Management': ('Export report','Page 1 / 3','Installed system','Snapshots are not safe-to-format checks.','System: 82.0 of 128.0 GiB free','Home: 82.0 of 128.0 GiB free'),
  'Help and Support': ('','Page 1 / 4','Ctrl+Space: search Start','6: Atlas files / 1: Terminal','7: Settings / 2: Quill Notes','Ctrl+K: Clips / Ctrl+R: Record'),
  'Firewall Manager': ('Reapply','Reapply the shipped firewall policy.','Drops unsolicited inbound traffic.','Replaces temporary local rule changes.'),
  'Font Manager': ('Install','Download / 1 of 12','Example.ttf','','User fonts for fontconfig clients only.','Install only files you trust.'),

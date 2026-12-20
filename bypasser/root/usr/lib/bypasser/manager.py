@@ -8,6 +8,7 @@ import os
 import json
 import platform
 import resource
+import re
 import shutil
 import subprocess
 import sys
@@ -214,13 +215,54 @@ def save_snapshot(data, home):
     return Path(out.name)
 
 
+
+def mount_devices(root):
+    """Snapshot mounted device numbers, without exporting mount paths.
+
+    None means the table could not be trusted. This view is limited to the
+    current mount namespace and is never an authorization to modify a disk.
+    """
+    try:
+        lines=(root/'proc/self/mountinfo').read_text().splitlines()
+        if not lines:
+            return None
+        devices=set()
+        for line in lines:
+            fields=line.split()
+            separator=fields.index('-')
+            if (separator<6 or len(fields)<separator+4 or not fields[0].isdecimal()
+                    or not fields[1].isdecimal() or not re.fullmatch(r'[0-9]+:[0-9]+',fields[2])):
+                return None
+            devices.add(fields[2])
+        return devices
+    except (OSError,UnicodeError,ValueError,IndexError):
+        return None
+
+
+def partition_observations(part, mounts):
+    """Report observed flags, not whether a partition is safe to change."""
+    number=read(part/'dev')
+    if mounts is None or not re.fullmatch(r'[0-9]+:[0-9]+',number):
+        mounted='unknown'
+    else:
+        mounted='mounted' if number in mounts else 'not observed'
+    ro={'0':'no','1':'yes'}.get(read(part/'ro'),'unknown')
+    try:
+        held='present' if any((part/'holders').iterdir()) else 'not seen'
+    except OSError:
+        held='unknown'
+    return [f'  Mount: {mounted}', f'  Read-only: {ro} / Holders: {held}']
+
+
 def report(page, root=Path('/'), home=None):
     home = home or Path.home()
     installed = (root/'etc/installed').exists()
     if page == 'Hardware':
         return hardware(root)
     if page == 'Storage':
-        rows = ['Installed system' if installed else 'Live session / changes are temporary']
+        rows = ['Installed system' if installed else 'Live session / changes are temporary',
+                'Snapshots are not safe-to-format checks.']
+        mounts=mount_devices(root)
         for label, path in [('System', root), ('Home', home)]:
             total, _, free = shutil.disk_usage(path)
             rows.append(f'{label}: {free/2**30:.1f} of {total/2**30:.1f} GiB free')
@@ -242,6 +284,7 @@ def report(page, root=Path('/'), home=None):
                         if read(holder/'dm/uuid').startswith('CRYPT-LUKS'):
                             suffix = ' / LUKS open'
                     rows.append(f'  {part.parent.name}   {int(size)/2048:.0f} MiB{suffix}')
+                    rows.extend(partition_observations(part.parent,mounts))
         return rows
     if page == 'Drivers':
         rows = ['Kernel   /   ' + platform.release()[:26]]

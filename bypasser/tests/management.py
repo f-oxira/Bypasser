@@ -128,6 +128,30 @@ with tempfile.TemporaryDirectory() as tmp:
     (disk/'ro').write_text('1')
     rows='\n'.join(report('Storage',root,root))
     assert 'read only' in rows and '5120 MiB / LUKS open' in rows and 'DO-NOT' not in rows
+    assert 'Snapshots are not safe-to-format checks.' in rows
+    assert 'Mount: unknown' in rows and 'Read-only: unknown / Holders: present' in rows
+    (part/'dev').write_text('254:2')
+    (part/'ro').write_text('1')
+    mountinfo=root/'proc/self/mountinfo'
+    mountinfo.parent.mkdir(parents=True)
+    mountinfo.write_text('30 21 254:2 /private /secret-mount rw - ext4 /dev/vda2 rw\n')
+    rows='\n'.join(report('Storage',root,root))
+    assert 'Mount: mounted' in rows and 'Read-only: yes / Holders: present' in rows
+    assert '/private' not in rows and '/secret-mount' not in rows and '/dev/vda2' not in rows
+    mountinfo.write_text('30 21 254:2 / /mnt rw - ext4 /dev/vda2 rw\ninvalid\n')
+    rows='\n'.join(report('Storage',root,root))
+    assert 'Mount: unknown' in rows and 'Read-only: yes / Holders: present' in rows
+    mountinfo.write_text('30 21 254:3 / /mnt rw - ext4 /dev/vda3 rw\n')
+    (part/'ro').write_text('0')
+    import shutil
+    shutil.rmtree(part/'holders')
+    (part/'holders').mkdir()
+    rows='\n'.join(report('Storage',root,root))
+    assert 'Mount: not observed' in rows and 'Read-only: no / Holders: not seen' in rows
+    shutil.rmtree(part/'holders')
+    rows='\n'.join(report('Storage',root,root))
+    assert 'Read-only: no / Holders: unknown' in rows
+    assert all(len(row)<=42 for row in report('Storage',root,root) if row.startswith(('  Mount:', '  Read-only:')))
 print('Clock agreement, drift limits, cancellation and disk inventory passed.')
 
 from recovery import gui as recovery_gui

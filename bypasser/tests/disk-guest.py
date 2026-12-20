@@ -2,11 +2,14 @@
 from pathlib import Path
 import sys
 import subprocess
+import tempfile
+import os
 
 if not Path('/disposable-disks').is_file() or not Path('/live/linux').exists():
     raise SystemExit('Missing guest marker')
 sys.path.insert(0, '/')
 import prepare as storage
+import manager
 
 for name in ['nvme0n1','sda']:
     path = storage.BLOCK/name
@@ -21,6 +24,26 @@ for name in ['nvme0n1','sda']:
         result = subprocess.check_output(['/bin/busybox','blkid',device],text=True)
         if f'TYPE="{fs}"' not in result:
             raise SystemExit('Unexpected filesystem: '+result)
+    # Observe the actual mounted ext4 partition without exporting its path.
+    device=storage.DEV/storage.partition(name,2)
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(['/bin/busybox','mount','-t','ext4',str(device),tmp],check=True)
+        try:
+            info=device.stat()
+            number=f'{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}'
+            mounts=manager.mount_devices(Path('/'))
+            if mounts is None or number not in mounts:
+                raise SystemExit('Mounted partition not observed')
+            part=storage.BLOCK/storage.partition(name,2)
+            if '  Mount: mounted' not in manager.partition_observations(part,mounts):
+                raise SystemExit('Storage report missed mounted partition')
+            report='\n'.join(manager.report('Storage'))
+            if tmp in report or str(device) in report:
+                raise SystemExit('Storage report exposed mount details')
+        finally:
+            subprocess.run(['/bin/busybox','umount',tmp],check=True)
+    if number in (manager.mount_devices(Path('/')) or set()):
+        raise SystemExit('Unmounted partition still observed')
     try:
         storage.identity(name)
     except ValueError:

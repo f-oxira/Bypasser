@@ -13,10 +13,10 @@ chmod u+w ram.gz
 mkdir override
 sed 's@exec switch_root /mnt /sbin/init@exec /bin/sh /probe.sh@' "$src/root/init" > override/init
 chmod 755 override/init
-cp "$src/root/usr/lib/bypasser/prepare.py" "$src/tests/disk-guest.py" override/
+cp "$src/root/usr/lib/bypasser/prepare.py" "$src/root/usr/lib/bypasser/manager.py" "$src/tests/disk-guest.py" override/
 cat >override/probe.sh <<'SH'
 set -e
-/bin/busybox cp /prepare.py /disk-guest.py /mnt/
+/bin/busybox cp /prepare.py /manager.py /disk-guest.py /mnt/
 /bin/busybox touch /mnt/disposable-disks
 /bin/busybox cp /test-start /mnt/
 exec switch_root /mnt /bin/sh /test-start
