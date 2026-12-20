@@ -25,6 +25,9 @@ with tempfile.TemporaryDirectory() as tmp:
         if job.stdout.readline().strip()!='ready':
             raise SystemExit('Locking child did not start')
         if tools.job_lock_snapshot(2)!='Held':
+            print('Lock path stat:',(tools.BASE/'job-2.lock').stat(),flush=True)
+            print('Child fd stat:',Path(f'/proc/{job.pid}/fd/3').stat(),flush=True)
+            print('Lock table:',Path('/proc/locks').read_text(),flush=True)
             raise SystemExit('Held lock not observed')
         if tools.scheduled(2)!='Already running.':
             raise SystemExit('Overlapping job was not rejected')
