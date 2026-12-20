@@ -1,5 +1,6 @@
 """User-session tools. VPN requests use fixed owner-only seat operations."""
 import http.client
+import fcntl
 import os
 from pathlib import Path
 import signal
@@ -66,6 +67,28 @@ def toggle(path):
 
 
 def scheduled(index):
+    """Prevent overlapping manual and automatic runs of the same session job.
+
+    The advisory lock coordinates cooperating processes in one user profile;
+    it is not a security boundary against processes owned by the same user.
+    """
+    if not isinstance(index,int) or not 0<=index<len(JOBS):
+        raise ValueError('Unknown job')
+    BASE.mkdir(parents=True,exist_ok=True,mode=0o700)
+    fd=os.open(BASE/f'job-{index}.lock',os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW|os.O_CLOEXEC,0o600)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError('Invalid job lock')
+        try:
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:
+            return 'Already running.'
+        return _run_scheduled(index)
+    finally:
+        os.close(fd)
+
+
+def _run_scheduled(index):
     if index==2:
         (BASE/'storage.txt').write_text('\n'.join(manager.report('Storage'))+'\n')
     elif index==0:

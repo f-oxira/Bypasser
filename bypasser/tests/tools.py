@@ -384,6 +384,39 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
     run.assert_called_once_with(1)
 print('Session-service details show dependencies without claiming live status.')
 
+# A manual run and worker run cannot overlap the same job. Locks are
+# per job and released after exceptions; the file remains to avoid unlink races.
+with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
+    def nested(index):
+        assert tools.scheduled(index)=='Already running.'
+        with patch.object(tools,'_run_scheduled',return_value='other job'):
+            assert tools.scheduled((index+1)%3)=='other job'
+        return 'complete'
+    with patch.object(tools,'_run_scheduled',side_effect=nested):
+        assert tools.scheduled(0)=='complete'
+    with patch.object(tools,'_run_scheduled',side_effect=ValueError('failed')):
+        try:
+            tools.scheduled(0)
+            assert False, 'failure should propagate'
+        except ValueError:
+            pass
+    with patch.object(tools,'_run_scheduled',return_value='retry'):
+        assert tools.scheduled(0)=='retry'
+    for bad in (-1,3,'1'):
+        try:
+            tools.scheduled(bad)
+            assert False, 'unknown job should be rejected'
+        except ValueError:
+            pass
+    (tools.BASE/'job-1.lock').unlink()
+    (tools.BASE/'job-1.lock').symlink_to(tools.BASE/'job-0.lock')
+    try:
+        tools.scheduled(1)
+        assert False, 'symlink lock should be rejected'
+    except OSError:
+        pass
+print('Per-session job overlap, retry and lock safety passed.')
+
 # Exercise scheduler decisions without sleeping, launching real jobs or touching
 # a real user profile. Paused jobs resume on the next poll; interval edits reset
 # their deadlines; failed jobs must not crash the worker.
