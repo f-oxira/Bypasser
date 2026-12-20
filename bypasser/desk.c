@@ -5,6 +5,7 @@
 #include <linux/fb.h>
 #include <linux/kd.h>
 #include <limits.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <sys/ioctl.h>
@@ -827,15 +828,22 @@ static int interact(int mouse,int hotkeys)
     bool account_dialog=dialog && !strncmp(dialog[0],"account",7);
     bool task_dialog=dialog && !strcmp(dialog[0],"manage") && !strcmp(dialog[1],"Tools: Task Manager");
     time_t task_due=0;
-    if (task_dialog) memset(&task_live,0,sizeof task_live);
+    if (task_dialog) {
+        memset(&task_live,0,sizeof task_live);
+        task_init_processes(dialog[3]);
+    }
     time_t expires=last_input+90;
     for (;;) {
         if (dialog && !strcmp(dialog[0],"studio") && access(dialog[3],R_OK)) return CANCEL;
         if (task_dialog && monotime()>=task_due) {
+            unsigned long long previous=task_live.total;
+            bool baseline=task_live.baseline;
             if (!task_read_metrics("/proc",&task_live)) {
                 task_live.have_cpu=task_live.have_mem=task_live.baseline=false;
                 task_live.count=0;
-            }
+                for (int i=0;i<6;i++) task_processes[i].baseline=task_processes[i].available=false;
+            } else task_read_processes("/proc",task_live.total-previous,
+                                       baseline && task_live.have_cpu);
             task_live.attempted=true;
             task_due=monotime()+1;
             redraw=true;

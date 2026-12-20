@@ -10,6 +10,89 @@ struct task_metrics {
     int cpus[TASK_HISTORY],mems[TASK_HISTORY];
 };
 static struct task_metrics task_live;
+struct task_process {
+    unsigned pid;
+    unsigned long long start,ticks;
+    bool baseline,available,have_cpu;
+    int cpu_tenths;
+    unsigned long long memory_mb;
+    char state;
+};
+static struct task_process task_processes[6];
+
+static bool task_number(const char *text,unsigned long long *value)
+{
+    if (!text || !*text || *text=='-' || *text=='+') return false;
+    char *end;
+    errno=0;
+    unsigned long long n=strtoull(text,&end,10);
+    if (errno || *end) return false;
+    *value=n;
+    return true;
+}
+
+static void task_init_processes(const char *rows)
+{
+    memset(task_processes,0,sizeof task_processes);
+    char copy[1024]; snprintf(copy,sizeof copy,"%s",rows);
+    char *rest=copy,*line;
+    for (int i=0;i<6 && (line=strsep(&rest,"\n"));i++) {
+        char *row=line,*field[6];
+        for (int j=0;j<6;j++) field[j]=strsep(&row,"\t");
+        unsigned long long pid,start;
+        if (task_number(field[1],&pid) && pid>0 && pid<=INT_MAX &&
+            task_number(field[5],&start) && start>0) {
+            task_processes[i].pid=(unsigned)pid;
+            task_processes[i].start=start;
+        }
+    }
+}
+
+static void task_read_processes(const char *root,unsigned long long delta,bool have_delta)
+{
+    long page=sysconf(_SC_PAGESIZE);
+    for (int i=0;i<6;i++) {
+        struct task_process *p=&task_processes[i];
+        if (!p->pid) continue;
+        p->available=false; p->have_cpu=false;
+        char path[4096],line[4096];
+        if (snprintf(path,sizeof path,"%s/%u/stat",root,p->pid)>=(int)sizeof path) continue;
+        FILE *f=fopen(path,"r");
+        if (!f) { p->baseline=false; continue; }
+        bool ok=fgets(line,sizeof line,f)!=NULL;
+        fclose(f);
+        char *end=ok?strrchr(line,')'):NULL;
+        if (!end || end[1]!=' ') { p->baseline=false; continue; }
+        char *rest=end+2,*field[22];
+        for (int j=0;j<22;j++) field[j]=strsep(&rest," ");
+        unsigned long long user,system,start,rss;
+        if (!field[0] || strlen(field[0])!=1 || !task_number(field[11],&user) ||
+            !task_number(field[12],&system) || !task_number(field[19],&start) ||
+            !task_number(field[21],&rss) || start!=p->start || page<=0 ||
+            ULLONG_MAX-user<system || rss>ULLONG_MAX/(unsigned long long)page) {
+            p->baseline=false; continue;
+        }
+        unsigned long long ticks=user+system;
+        if (p->baseline && have_delta && delta && ticks>=p->ticks) {
+            unsigned long long used=ticks-p->ticks;
+            p->cpu_tenths=used>=delta?1000:(int)(1000.0*(double)used/(double)delta+0.5);
+            p->have_cpu=true;
+        }
+        p->ticks=ticks; p->baseline=true; p->available=true;
+        p->state=field[0][0];
+        p->memory_mb=rss*(unsigned long long)page/1048576;
+    }
+}
+
+static const char *task_state(char state)
+{
+    switch (state) {
+        case 'R': return "Running"; case 'S': return "Sleeping";
+        case 'D': return "Waiting"; case 'T': case 't': return "Stopped";
+        case 'Z': return "Zombie"; case 'I': return "Idle";
+        default: return "Unknown";
+    }
+}
 
 static bool task_read_metrics(const char *root,struct task_metrics *m)
 {
@@ -163,19 +246,34 @@ static void task_page(void)
     int pitch=(h-(top-y)-48)/6;
     if (pitch>56) pitch=56;
     for (int i=0;i<6 && (line=strsep(&rest,"\n")) && *line;i++) {
-        char *name=strsep(&line,"\t"),*id=strsep(&line,"\t"),*st=strsep(&line,"\t"),*usage=strsep(&line,"\t");
-        if (!line || !usage) break;
+        char *name=strsep(&line,"\t"),*id=strsep(&line,"\t"),*st=strsep(&line,"\t"),*usage=strsep(&line,"\t"),*memory=strsep(&line,"\t");
+        if (!memory || !usage) break;
+        char live_usage[24],live_memory[32];
+        struct task_process *process=&task_processes[i];
+        if (task_live.attempted && process->pid) {
+            if (process->available) {
+                st=(char *)task_state(process->state);
+                if (process->have_cpu) snprintf(live_usage,sizeof live_usage,"%d.%d%%",process->cpu_tenths/10,process->cpu_tenths%10);
+                else snprintf(live_usage,sizeof live_usage,"--");
+                snprintf(live_memory,sizeof live_memory,"%llu MB",process->memory_mb);
+            } else {
+                st="Unknown";
+                snprintf(live_usage,sizeof live_usage,"--");
+                snprintf(live_memory,sizeof live_memory,"--");
+            }
+            usage=live_usage; memory=live_memory;
+        }
         int t=top+i*pitch,ty=t+(pitch-20)/2;
         rect(a,t,span,pitch-1,i==slot?0x303239:0x19191e);
         if (i==slot) rect(a,t+5,3,pitch-11,0x73ccff);
         rect(load,t,92,pitch-1,i==slot?0x20567a:atoi(usage)>10?0x16496b:0x123047);
-        rect(ram,t,112,pitch-1,i==slot?0x24638a:atoi(line)>300?0x184668:0x153650);
+        rect(ram,t,112,pitch-1,i==slot?0x24638a:atoi(memory)>300?0x184668:0x153650);
         int icon=strstr(name,"brave")?4:strstr(name,"discord")?6:strstr(name,"sh")?3:8;
         symbol(a+12,ty,icon,(uint32_t[]){0x75d4ff,0xccacff,0xffaf7a,0x84e3bf}[(unsigned)atoi(id)%4]);
         snprintf(text,sizeof text,"%.*s",((status?state:pid)-a-42)/10,name);
         label(a+40,ty,text,1);
         if (status) ink(state+10,ty,st,1,0xb8bbc8);
-        label(pid+10,ty,id,1); label(load+10,ty,usage,1); label(ram+10,ty,line,1);
+        label(pid+10,ty,id,1); label(load+10,ty,usage,1); label(ram+10,ty,memory,1);
         buttons[count++]=(struct button){a,t,span,'1'+i};
         if (pitch>36) buttons[count++]=(struct button){a,t+pitch-36,span,'1'+i};
     }

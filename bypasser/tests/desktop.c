@@ -699,13 +699,40 @@ int main(int argc,char **argv)
         char data[128]; snprintf(data,sizeof data,"cpu %d 0 20 130 0 0 0 0",51+i);
         supply("metric-proc/stat",data); assert(task_read_metrics("metric-proc",&metrics));
     }
+    // Exercise the parser against a real same-user process as well as the
+    // synthetic PID-reuse fixture below.
+    FILE *self=fopen("/proc/self/stat","r"); assert(self);
+    char self_line[4096]; assert(fgets(self_line,sizeof self_line,self)); fclose(self);
+    char *self_rest=strrchr(self_line,')'); assert(self_rest && self_rest[1]==' ');
+    self_rest+=2;
+    char *self_fields[20];
+    for (int i=0;i<20;i++) self_fields[i]=strsep(&self_rest," ");
+    unsigned long long self_start; assert(task_number(self_fields[19],&self_start));
+    char self_row[128];
+    snprintf(self_row,sizeof self_row,"test\t%ld\tRunning\t0%%\t0 MB\t%llu",(long)getpid(),self_start);
+    task_init_processes(self_row); task_read_processes("/proc",0,false);
+    assert(task_processes[0].available && task_processes[0].start==self_start);
+    assert(!mkdir("metric-proc/700",0700));
+    task_init_processes("demo\t700\tRunning\t2.5%\t23 MB\t123");
+    supply("metric-proc/700/stat","700 (demo) R 1 2 3 4 5 6 7 8 9 10 20 5 13 14 15 16 17 18 123 20 1024 22");
+    task_read_processes("metric-proc",0,false);
+    assert(task_processes[0].available && !task_processes[0].have_cpu);
+    assert(task_processes[0].memory_mb==1024*(unsigned long long)sysconf(_SC_PAGESIZE)/1048576);
+    supply("metric-proc/700/stat","700 (demo) S 1 2 3 4 5 6 7 8 9 10 25 10 13 14 15 16 17 18 123 20 2048 22");
+    task_read_processes("metric-proc",100,true);
+    assert(task_processes[0].available && task_processes[0].have_cpu &&
+           task_processes[0].cpu_tenths==100 && task_processes[0].state=='S');
+    supply("metric-proc/700/stat","700 (reused) R 1 2 3 4 5 6 7 8 9 10 99 99 13 14 15 16 17 18 124 20 2048 22");
+    task_read_processes("metric-proc",100,true);
+    assert(!task_processes[0].available && !task_processes[0].baseline);
+    unlink("metric-proc/700/stat"); rmdir("metric-proc/700");
     task_live=metrics; task_live.attempted=true;
     char *task[]={"manage","Tools: Task Manager","14 32 1 1 1 1 -1 0 m",
         "Logical processors: 4\nLoad average: 0.5\nVisible processes: 1\nTotal: 1 GiB\nIn use: 0.5 GiB\nAvailable: 0.5 GiB"};
     init_dialog(task); canvas(480,400); paint();
     canvas(1280,720); paint();
     task[2]="14 32 1 1 1 0 -1 0 m";
-    task[3]="demo\t700\tRunning\t2.5%\t23 MB";
+    task[3]="demo\t700\tRunning\t2.5%\t23 MB\t123";
     paint(); assert(strstr(task[3],"demo\t700"));
     unlink("metric-proc/stat"); unlink("metric-proc/meminfo"); rmdir("metric-proc");
     free(screen);

@@ -584,7 +584,7 @@ def task_manager():
                   f'Visible processes: {len(tasks)}',f'Total: {total/1048576:.2f} GiB',
                   f'In use: {(total-free)/1048576:.2f} GiB',f'Available: {free/1048576:.2f} GiB']
         else:
-            rows=[f'{p[1]}\t{p[0]}\t{states.get(p[2],p[2])}\t{usage[p[0]]:.1f}%\t{p[3]} MB' for p in visible]
+            rows=[f'{p[1]}\t{p[0]}\t{states.get(p[2],p[2])}\t{usage[p[0]]:.1f}%\t{p[3]} MB\t{p[4]}' for p in visible]
         header=f'{cpu} {mem} {len(tasks)} {page+1} {pages} {int(performance)} {slot} {int(allowed)} {sort}'
         key=prompt('Task Manager',rows,header)
         if not key:
