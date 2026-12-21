@@ -163,6 +163,8 @@ def console_line(vm, text):
             send(vm,symbols[c])
         elif c in '&|$()':
             send(vm,'shift',{'&':'7','|':'backslash','$':'4','(':'9',')':'0'}[c])
+        elif c.isascii() and c.isupper():
+            send(vm,'shift',c.lower())
         elif c.isascii() and (c.islower() or c.isdigit()):
             send(vm,c)
         else:
