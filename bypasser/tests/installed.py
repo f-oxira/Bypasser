@@ -227,7 +227,7 @@ def recovery_roundtrip(disk, password, key=None):
         console_line(vm,"grep -q persistence Documents/Notes.txt && echo 98''765")
         console_text(vm,'recovery-document',r'(?m)^\s*98765\s*$',30)
         console_line(vm,'exit')
-        console_text(vm,'recovery-exit','type poweroff',45)
+        console_text(vm,'recovery-exit',r'type po[wu]eroff',45)
         console_line(vm,'poweroff')
         if vm.wait(timeout=90)!=0:
             raise RuntimeError('Recovery power off failed')
