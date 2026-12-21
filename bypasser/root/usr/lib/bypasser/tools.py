@@ -707,9 +707,10 @@ def service_details(index):
             index=(index+(1 if key=='>' else -1))%len(JOBS)
 
 
-def usb_video_state(device,root):
-    """One video interface only; this snapshot is not a physical identity."""
-    if (device.get('bus')!='USB' or device.get('class','').removeprefix('0x')!='0e'):
+def usb_interface_state(device,root):
+    """Audio/video interface authorization is a snapshot, not physical power."""
+    kind=device.get('class','').removeprefix('0x')
+    if device.get('bus')!='USB' or kind not in ('01','0e'):
         return None
     address=device.get('address','')
     if len(address)>40 or not re.fullmatch(r'[0-9]+-[0-9]+(?:\.[0-9]+)*:[0-9]+\.[0-9]+',address):
@@ -723,35 +724,39 @@ def usb_video_state(device,root):
             return None
     except OSError:
         return None
-    if klass!='0e' or authorized not in ('0','1'):
+    if klass!=kind or authorized not in ('0','1'):
         return None
     return inode,int(authorized)
 
 
-def change_usb_video(channel,device,root,state):
+def change_usb_interface(channel,device,root,state):
     """Ask the owner gate to set a confirmed interface state, then read back."""
     inode,authorized=state
     target=1-authorized
     action='Allow' if target else 'Block'
+    kind=device['class'].removeprefix('0x')
+    if kind not in ('01','0e'):
+        return
+    label='audio' if kind=='01' else 'video'
     if prompt('Confirm change',[device['address'],
-              'Allow or block this video interface.',
-              'Camera functions may be interrupted.',
+              'Allow or block this '+label+' interface.',
+              'Audio or camera use may be interrupted.',
               'Allowing may require driver rescan.'],action)!='s':
         return
-    packet=(bytes((0,ord('k'),target))+inode.to_bytes(8,'big')+
+    packet=(bytes((0,ord('j' if kind=='01' else 'k'),target))+inode.to_bytes(8,'big')+
             device['address'].encode('ascii')+b'\0')
     try:
         channel.sendall(packet)
         result=channel.recv(1)
     except (OSError,UnicodeError):
         result=b''
-    if result!=b'\0' or usb_video_state(device,root)!=(inode,target):
+    if result!=b'\0' or usb_interface_state(device,root)!=(inode,target):
         prompt('Unavailable',['Change not verified. Refresh device list.',
                'Reconnect the device if necessary.'])
 
 
 def device_properties(root=Path('/'),channel=None):
-    """Per-device properties; owner-only USB video authorization is optional."""
+    """Per-device properties; owner-only USB audio/video authorization is optional."""
     index = 0
     selected = None
     while True:
@@ -771,12 +776,12 @@ def device_properties(root=Path('/'),channel=None):
         binding = device.get('binding', 'bound' if device['driver'] else 'unbound')
         driver_label = device['driver'] if binding == 'bound' else ('Unknown' if binding == 'unknown' else 'No visible binding')
         status = {'bound':'Bound / not tested', 'unbound':'Unbound / review'}.get(binding, 'Unknown / refresh')
-        power = usb_video_state(device,root) if channel is not None else None
+        power = usb_interface_state(device,root) if channel is not None else None
         rows = [f"{index+1}/{len(devices)}  {device['bus']} / {device['address']}",
                 'Class: '+device['class']+' / '+manager.device_class(device),
                 device['bus']+' vendor:device '+device['ids'],
                 'Driver: '+driver_label,
-                ('USB video: '+('Allowed' if power[1] else 'Blocked')+' / '+status if power else 'Status: '+status)]
+                ('USB '+('audio' if device['class'].removeprefix('0x')=='01' else 'video')+': '+('Allowed' if power[1] else 'Blocked')+' / '+status if power else 'Status: '+status)]
         key = prompt('Device properties', rows, '@Troubleshoot' if power else 'Troubleshoot')
         if not key:
             return
@@ -784,7 +789,7 @@ def device_properties(root=Path('/'),channel=None):
             index = (index+(1 if key=='>' else -1)) % len(devices)
             selected = (devices[index]['bus'], devices[index]['address'])
         elif key == 'g' and power is not None:
-            change_usb_video(channel,device,root,power)
+            change_usb_interface(channel,device,root,power)
         elif key == 's':
             prompt('Troubleshooting', [device['bus']+' / '+device['address'],
                    *manager.device_advice(device)])

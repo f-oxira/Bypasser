@@ -22,12 +22,13 @@ static unsigned char radio_switch(unsigned char target)
     return status;
 }
 
-static unsigned char video_switch(unsigned char target)
+static unsigned char interface_switch(unsigned char opcode,unsigned char target)
 {
-    const char *name="1-2.3:1.0";
+    const char *name=opcode=='k'?"1-2.3:1.0":"1-2.3:1.1";
+    const char *path=opcode=='k'?"/sys/bus/usb/devices/1-2.3:1.0":"/sys/bus/usb/devices/1-2.3:1.1";
     struct stat info;
-    assert(!stat("/sys/bus/usb/devices/1-2.3:1.0",&info));
-    unsigned char packet[64]={0,'k',target},status=255;
+    assert(!stat(path,&info));
+    unsigned char packet[64]={0,opcode,target},status=255;
     uint64_t inode=(uint64_t)info.st_ino;
     for (int i=10;i>=3;i--) { packet[i]=inode&255; inode>>=8; }
     strcpy((char *)packet+11,name);
@@ -48,7 +49,8 @@ int main(int argc,char **argv)
         assert(!request_radio('F') && !request_wired("eth0"));
         // Direct requests must fail even when bypassing the settings UI.
         assert(radio_switch(1)!=0);
-        assert(video_switch(1)!=0);
+        assert(interface_switch('k',1)!=0);
+        assert(interface_switch('j',1)!=0);
         for (const char *op="ONWwVv"; *op; op++) {
             unsigned char packet[]={0,*op},status;
             assert(send(auth_fd,packet,2,MSG_NOSIGNAL)==2);
@@ -79,7 +81,8 @@ int main(int argc,char **argv)
         assert(!report_desktop());
         assert(request_radio('F') && request_radio('Y'));
         assert(!radio_switch(1) && !radio_switch(0));
-        assert(!video_switch(1) && !video_switch(0));
+        assert(!interface_switch('k',1) && !interface_switch('k',0));
+        assert(!interface_switch('j',1) && !interface_switch('j',0));
         assert(!request_radio('Z'));
         char invalid[]={0,'F','x'}; unsigned char status=0;
         assert(send(auth_fd,invalid,sizeof invalid,MSG_NOSIGNAL)==sizeof invalid);

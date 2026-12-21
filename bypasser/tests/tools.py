@@ -433,10 +433,10 @@ with tempfile.TemporaryDirectory() as tmp:
     (node/'authorized').write_text('1\n')
     (parent.parent/'1-2:1.0').symlink_to(node)
     item=tools.manager.device_inventory(root)[0]
-    state=tools.usb_video_state(item,root)
+    state=tools.usb_interface_state(item,root)
     assert state==(node.stat().st_ino,1)
-    assert tools.usb_video_state({**item,'address':'../invalid'},root) is None
-    assert tools.usb_video_state({**item,'class':'03'},root) is None
+    assert tools.usb_interface_state({**item,'address':'../invalid'},root) is None
+    assert tools.usb_interface_state({**item,'class':'03'},root) is None
     class VideoChannel:
         def __init__(self,change=True): self.packet=b''; self.change=change
         def sendall(self,packet):
@@ -449,19 +449,56 @@ with tempfile.TemporaryDirectory() as tmp:
     assert display.call_args_list[0].args[2]=='@Troubleshoot'
     assert channel.packet[:3]==b'\0k\0' and channel.packet[11:]==b'1-2:1.0\0'
     assert int.from_bytes(channel.packet[3:11],'big')==state[0]
-    assert tools.usb_video_state(item,root)==(state[0],0)
+    assert tools.usb_interface_state(item,root)==(state[0],0)
     with patch.object(tools,'prompt',side_effect=['g','']) as display:
         tools.device_properties(root)
     assert display.call_args_list[0].args[2]=='Troubleshoot'
     channel=VideoChannel(False)
     with patch.object(tools,'prompt',side_effect=['s','']) as display:
-        tools.change_usb_video(channel,item,root,(state[0],0))
+        tools.change_usb_interface(channel,item,root,(state[0],0))
     assert display.call_args_list[-1].args[0]=='Unavailable'
     channel=VideoChannel()
     with patch.object(tools,'prompt',return_value=''):
-        tools.change_usb_video(channel,item,root,(state[0],0))
+        tools.change_usb_interface(channel,item,root,(state[0],0))
     assert not channel.packet
 print('Owner USB video confirmation, scope, packet and state readback passed.')
+
+# An audio interface receives a distinct gate opcode, and never gains control
+# of another class even if it replaces the selected sysfs node.
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    parent=root/'sys/bus/usb/devices/1-3'
+    node=parent/'1-3:1.0'
+    node.mkdir(parents=True)
+    (parent/'idVendor').write_text('1234')
+    (parent/'idProduct').write_text('5678')
+    (node/'bInterfaceClass').write_text('01\n')
+    (node/'authorized').write_text('1\n')
+    (parent.parent/'1-3:1.0').symlink_to(node)
+    item=tools.manager.device_inventory(root)[0]
+    state=tools.usb_interface_state(item,root)
+    assert state==(node.stat().st_ino,1)
+    class AudioChannel:
+        def __init__(self): self.packet=b''
+        def sendall(self,packet):
+            self.packet=packet
+            (node/'authorized').write_text(str(packet[2])+'\n')
+        def recv(self,n): return b'\0'
+    channel=AudioChannel()
+    with patch.object(tools,'prompt',side_effect=['g','s','']) as display:
+        tools.device_properties(root,channel)
+    assert 'USB audio: Allowed' in display.call_args_list[0].args[1][-1]
+    assert 'Audio or camera use may be interrupted.' in display.call_args_list[1].args[1]
+    assert channel.packet[:3]==b'\0j\0' and channel.packet[11:]==b'1-3:1.0\0'
+    assert tools.usb_interface_state(item,root)==(state[0],0)
+    (node/'bInterfaceClass').write_text('03\n')
+    assert tools.usb_interface_state(item,root) is None
+    assert tools.usb_interface_state({**item,'class':'03'},root) is None
+    assert tools.usb_interface_state({**item,'class':'08'},root) is None
+    with patch.object(tools,'prompt',return_value='') as display:
+        tools.device_properties(root,channel)
+    assert display.call_args.args[2]=='Troubleshoot'
+print('Owner USB audio scope, warnings, packet and state readback passed.')
 
 with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
     (tools.BASE/'interval1').write_text('60')

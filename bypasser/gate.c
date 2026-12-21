@@ -200,7 +200,7 @@ static unsigned change_password(const char *packet,size_t n,time_t now)
 
 // USB interface names are kernel identifiers, not paths. Limit the grammar to
 // bus-port[.port]*:configuration.interface and never accept separators or
-// traversal components. Only video interfaces can be controlled below.
+// traversal components. Only audio and video interfaces can be controlled below.
 static bool usb_interface_name(const char *s)
 {
     if (!s || !*s || strlen(s)>40) return false;
@@ -221,10 +221,10 @@ static bool usb_interface_name(const char *s)
     return !*p;
 }
 
-static unsigned char usb_video_request(const char *message,size_t length)
+static unsigned char usb_interface_request(const char *message,size_t length)
 {
     // NUL, opcode, target, 8-byte inode, NUL-terminated interface name.
-    if (length<15 || length>52 || message[0] || message[1]!='k' ||
+    if (length<15 || length>52 || message[0] || (message[1]!='k' && message[1]!='j') ||
         (message[2]!=0 && message[2]!=1) || message[length-1] ||
         strlen(message+11)!=length-12 || !usb_interface_name(message+11)) return 1;
     uint64_t inode=0;
@@ -243,7 +243,7 @@ static unsigned char usb_video_request(const char *message,size_t length)
     int fd=openat(dir,"bInterfaceClass",O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
     ssize_t n=fd<0?-1:read(fd,klass,sizeof klass-1);
     if (fd>=0) close(fd);
-    if (n<=0 || strcmp(klass,"0e\n")) goto video_done;
+    if (n<=0 || strcmp(klass,message[1]=='k'?"0e\n":"01\n")) goto video_done;
     fd=openat(dir,"authorized",O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
     n=fd<0?-1:read(fd,state,sizeof state-1);
     if (fd>=0) close(fd);
@@ -260,7 +260,7 @@ video_done:
 static unsigned char network_request(const char *message,size_t length)
 {
     char name[16]={0};
-    if (length>=2 && message[1]=='k') return usb_video_request(message,length);
+    if (length>=2 && (message[1]=='k' || message[1]=='j')) return usb_interface_request(message,length);
     if (length==2 && message[1]=='O') {
         // Owner only. Fixed mount and range; the filesystem selects free blocks.
         int fd=open("/",O_RDONLY|O_DIRECTORY|O_CLOEXEC);

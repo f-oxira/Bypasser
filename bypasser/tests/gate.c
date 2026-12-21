@@ -75,27 +75,44 @@ static void usb_video_fixture(void)
     size_t length=11+strlen((char *)request+11)+1;
     assert(!usb_interface_name("../../shadow") && !usb_interface_name("1-2:1.0/../../x"));
     assert(!usb_interface_name("1-2:1") && usb_interface_name("1-2.3:1.0"));
-    assert(usb_video_request((char *)request,length-1));
-    request[10]^=1; assert(usb_video_request((char *)request,length)); request[10]^=1;
-    request[2]=2; assert(usb_video_request((char *)request,length)); request[2]=0;
+    assert(usb_interface_request((char *)request,length-1));
+    request[10]^=1; assert(usb_interface_request((char *)request,length)); request[10]^=1;
+    request[2]=2; assert(usb_interface_request((char *)request,length)); request[2]=0;
     fixture_value("/sys/bus/usb/devices/1-2.3:1.0/bInterfaceClass","03\n");
-    assert(usb_video_request((char *)request,length));
+    assert(usb_interface_request((char *)request,length));
     fixture_value("/sys/bus/usb/devices/1-2.3:1.0/bInterfaceClass","0e\n");
     assert(!network_request((char *)request,length));
     char value[3]={0};
     int fd=open("/sys/bus/usb/devices/1-2.3:1.0/authorized",O_RDONLY);
     assert(fd>=0 && read(fd,value,2)==2 && !close(fd) && !strcmp(value,"0\n"));
-    assert(usb_video_request((char *)request,length)); // no stale repeat
-    request[2]=1; assert(!usb_video_request((char *)request,length));
+    assert(usb_interface_request((char *)request,length)); // no stale repeat
+    request[2]=1; assert(!usb_interface_request((char *)request,length));
     assert(!unlink("/sys/bus/usb/devices/1-2.3:1.0/authorized"));
     assert(!symlink("/etc/shadow","/sys/bus/usb/devices/1-2.3:1.0/authorized"));
-    assert(usb_video_request((char *)request,length));
+    assert(usb_interface_request((char *)request,length));
     assert(!rename(base,"/sys/bus/usb/devices/old"));
     assert(!mkdir(base,0755));
     fixture_value("/sys/bus/usb/devices/1-2.3:1.0/bInterfaceClass","0e\n");
     fixture_value("/sys/bus/usb/devices/1-2.3:1.0/authorized","0\n");
-    assert(usb_video_request((char *)request,length)); // replaced inode
-    puts("USB video authorization rejects stale and non-video interfaces.");
+    assert(usb_interface_request((char *)request,length)); // replaced inode
+    assert(!stat(base,&info)); inode=info.st_ino;
+    for (int i=10;i>=3;i--) { request[i]=inode&255; inode>>=8; }
+    request[1]='j'; request[2]=1;
+    assert(usb_interface_request((char *)request,length)); // video is not audio
+    fixture_value("/sys/bus/usb/devices/1-2.3:1.0/bInterfaceClass","01\n");
+    assert(!network_request((char *)request,length)); // allow audio
+    request[2]=0; assert(!network_request((char *)request,length)); // block audio
+    request[1]='k'; request[2]=1;
+    assert(usb_interface_request((char *)request,length)); // audio is not video
+    fixture_value("/sys/bus/usb/devices/1-2.3:1.0/bInterfaceClass","03\n");
+    request[1]='j'; assert(usb_interface_request((char *)request,length)); // never HID
+    // The seat test below uses independent, initially blocked interfaces.
+    fixture_value("/sys/bus/usb/devices/1-2.3:1.0/bInterfaceClass","0e\n");
+    fixture_value("/sys/bus/usb/devices/1-2.3:1.0/authorized","0\n");
+    assert(!mkdir("/sys/bus/usb/devices/1-2.3:1.1",0755));
+    fixture_value("/sys/bus/usb/devices/1-2.3:1.1/bInterfaceClass","01\n");
+    fixture_value("/sys/bus/usb/devices/1-2.3:1.1/authorized","0\n");
+    puts("USB audio/video authorization rejects stale and other interfaces.");
 }
 
 int main(int argc,char **argv)

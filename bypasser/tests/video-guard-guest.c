@@ -32,7 +32,9 @@ int main(void)
             uint64_t inode=info.st_ino;
             for (int i=10;i>=3;i--) { packet[i]=inode&255; inode>>=8; }
             strcpy(packet+11,entry->d_name);
-            assert(usb_video_request(packet,12+strlen(entry->d_name))!=0);
+            assert(usb_interface_request(packet,12+strlen(entry->d_name))!=0);
+            packet[1]='j';
+            assert(usb_interface_request(packet,12+strlen(entry->d_name))!=0);
             node=open(path,O_RDONLY|O_DIRECTORY|O_CLOEXEC); assert(node>=0);
             fd=openat(node,"authorized",O_RDONLY|O_NOFOLLOW|O_CLOEXEC); assert(fd>=0);
             memset(authorized,0,sizeof authorized);
