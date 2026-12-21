@@ -162,8 +162,8 @@ def console_line(vm, text):
     for c in text:
         if c in symbols:
             send(vm,symbols[c])
-        elif c in '&|$()':
-            send(vm,'shift',{'&':'7','|':'backslash','$':'4','(':'9',')':'0'}[c])
+        elif c in '&|$()>':
+            send(vm,'shift',{'&':'7','|':'backslash','$':'4','(':'9',')':'0','>':'dot'}[c])
         elif c.isascii() and c.isupper():
             send(vm,'shift',c.lower())
         elif c.isascii() and (c.islower() or c.isdigit()):
@@ -211,6 +211,9 @@ def recovery_roundtrip(disk, password, key=None):
         console_text(vm,'recovery-shell','signed.in user console',45)
         console_line(vm,'id -u')
         console_text(vm,'recovery-uid',r'\b1000\b',30)
+        # Provision an isolated test preference; a fresh installation need not
+        # have created a desktop settings file yet.
+        console_line(vm,'echo recovervalue > .bypasser-desktop')
         console_line(vm,'clear')
         console_line(vm,'recover-desktop reset')
         console_text(vm,'recovery-reset',r'(?m)^\s*sa[vy]ed[-_]',45)
@@ -219,7 +222,7 @@ def recovery_roundtrip(disk, password, key=None):
         console_line(vm,'clear')
         console_line(vm,'recover-desktop restore $(recover-desktop list)')
         console_text(vm,'recovery-restore',r'(?m)^\s*sa[vy]ed[-_]',45)
-        console_line(vm,"test -f .bypasser-desktop && echo 67''890")
+        console_line(vm,"grep -q recovervalue .bypasser-desktop && echo 67''890")
         console_text(vm,'recovery-restore-check',r'(?m)^\s*67890\s*$',30)
         console_line(vm,'grep persistence Documents/Notes.txt')
         console_text(vm,'recovery-document','bypasser persistence check',30)

@@ -13,6 +13,9 @@ with patch.object(installed,'send',side_effect=lambda vm,*event: keys.append(eve
     assert keys.count(('shift','backslash'))==2
     assert keys.count(('apostrophe',))==2
     keys.clear()
+    installed.console_line(None,'echo recovervalue > .bypasser-desktop')
+    assert ('shift','dot') in keys
+    keys.clear()
     installed.console_line(None,'recover-desktop restore $(recover-desktop list)')
     assert ('shift','4') in keys and ('shift','9') in keys and ('shift','0') in keys
     try:
