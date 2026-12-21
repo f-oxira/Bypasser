@@ -27,6 +27,10 @@ on:
         description: With install_run, check session locks, task metrics and USB class guard in a networkless guest
         type: boolean
         default: false
+      recovery_probe:
+        description: With install_run, test ordinary GRUB recovery on a disposable installed disk
+        type: boolean
+        default: false
       browser_probe:
         description: With install_run, test browser rendering only using an instrumented guest and current policy
         type: boolean
@@ -241,6 +245,7 @@ jobs:
           ENCRYPTED_INSTALL: ${{ inputs.encrypted_install }}
           SECURE_INSTALL: ${{ inputs.secure_install }}
           TEST_CURRENT_INIT: ${{ inputs.test_current_init }}
+          CHECK_RECOVERY: ${{ inputs.recovery_probe }}
       - uses: actions/upload-artifact@v6
         if: ${{ always() && (steps.verify_disk.outcome == 'success' || steps.verify_disk.outcome == 'failure') }}
         with:
@@ -355,6 +360,7 @@ jobs:
           ENCRYPTED_INSTALL: ${{ inputs.encrypted_install }}
           SECURE_INSTALL: ${{ inputs.secure_install }}
           TEST_CURRENT_INIT: ${{ inputs.test_current_init }}
+          CHECK_RECOVERY: ${{ inputs.recovery_probe }}
       - uses: actions/upload-artifact@v6
         if: ${{ always() }}
         with:

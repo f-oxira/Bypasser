@@ -137,6 +137,75 @@ def power_off_signin(vm):
     print('Sign-in Power off completed.',flush=True)
 
 
+def console_text(vm, name, expected, timeout=90):
+    """Wait for text in the real VGA console; screenshots remain diagnostic."""
+    import re
+    path=OUT/(name+'.ppm')
+    deadline=time.monotonic()+timeout
+    text=''
+    while time.monotonic()<deadline:
+        command(vm,'screendump',filename=str(path))
+        text=subprocess.run(['tesseract',str(path),'stdout','--psm','6'],
+                            capture_output=True,text=True,timeout=10).stdout.lower()
+        if re.search(expected,text):
+            print('Console reached:',name,flush=True)
+            return text
+        time.sleep(.25)
+    raise RuntimeError(f'Console did not reach {name}: {text[-800:]!r}')
+
+
+def console_line(vm, text):
+    # The limited command alphabet deliberately excludes shell interpolation
+    # from test data; commands below use only fixed strings.
+    symbols={' ':'spc','-':'minus','.':'dot','/':'slash',';':'semicolon',"'":'apostrophe'}
+    for c in text:
+        if c in symbols:
+            send(vm,symbols[c])
+        elif c in '&|$()':
+            send(vm,'shift',{'&':'7','|':'backslash','$':'4','(':'9',')':'0'}[c])
+        elif c.isascii() and (c.islower() or c.isdigit()):
+            send(vm,c)
+        else:
+            raise ValueError('Unsupported console key')
+    send(vm,'ret')
+
+
+def recovery_roundtrip(disk, password, key=None):
+    with machine(disk,False) as vm:
+        # The ordinary GRUB menu expires after four seconds; select only after
+        # detecting its recovery entry rather than sending keys during firmware.
+        console_text(vm,'grub-recovery','recovery console',90)
+        send(vm,'down')
+        send(vm,'ret')
+        if key:
+            unlock(vm,key)
+        console_text(vm,'recovery-entry','type poweroff',180)
+        send(vm,'ret')
+        console_text(vm,'recovery-login','login:',40)
+        type_line(vm,'alex')
+        console_text(vm,'recovery-password','password:',40)
+        type_line(vm,password)
+        console_text(vm,'recovery-shell','signed.in user console',45)
+        console_line(vm,'id -u')
+        console_text(vm,'recovery-uid',r'\b1000\b',30)
+        console_line(vm,'recover-desktop reset')
+        console_text(vm,'recovery-reset',r'saved-[a-z0-9_]{8}',45)
+        console_line(vm,"test -f .bypasser-desktop || echo reset''passed")
+        console_text(vm,'recovery-reset-check','resetpassed',30)
+        console_line(vm,'recover-desktop restore $(recover-desktop list)')
+        console_text(vm,'recovery-restore',r'saved-[a-z0-9_]{8}',45)
+        console_line(vm,"test -f .bypasser-desktop && echo restore''passed")
+        console_text(vm,'recovery-restore-check','restorepassed',30)
+        console_line(vm,'grep persistence Documents/Notes.txt')
+        console_text(vm,'recovery-document','bypasser persistence check',30)
+        console_line(vm,'exit')
+        console_text(vm,'recovery-exit','type poweroff',45)
+        console_line(vm,'poweroff')
+        if vm.wait(timeout=90)!=0:
+            raise RuntimeError('Recovery power off failed')
+    print('GRUB recovery console: authenticated user reset, restore and document preservation passed.',flush=True)
+
+
 def title_matches(frame, title):
     # Match the text against the actual desktop font, not OCR guesses about
     # similarly worded prompts. Only check the label, never the input region.
@@ -330,6 +399,9 @@ def main():
             from installed_upgrade import transfer
             transfer(disk,key if encrypted else None)
         secure = os.environ.get('SECURE_INSTALL')=='true'
+        recovery_test = os.environ.get('CHECK_RECOVERY')=='true'
+        if recovery_test and (secure or os.environ.get('CHECK_UPDATE_MANAGER')=='true' or os.environ.get('BYPASSER_DUAL_ROOT')=='true'):
+            raise ValueError('Recovery test requires ordinary GRUB without factory-reset or UKI test')
         if secure:
             subprocess.run([Path(__file__).with_name('secure-install.sh').resolve(),disk,
                             str(encrypted).lower()],check=True)
@@ -464,6 +536,8 @@ def main():
             send(vm,'4')
             send(vm,'y')
             wait_screen(vm,OUT/'signed-out.ppm','ce1028',30,surface='151518')
+            if recovery_test:
+                power_off_signin(vm)
             if os.environ.get('BYPASSER_DUAL_ROOT')=='true':
                 type_line(vm,password)
                 wait_screen(vm,OUT/'owner.ppm','ce1028',40)
@@ -510,6 +584,8 @@ def main():
                 send(vm,'4')
                 send(vm,'y')
                 wait_screen(vm,OUT/'before-reset.ppm','ce1028',30,surface='151518')
+        if recovery_test:
+            recovery_roundtrip(disk,password,key if encrypted else None)
         if os.environ.get('CHECK_UPDATE_MANAGER')=='true':
             with machine(disk,False,secure) as vm:
                 if encrypted:
