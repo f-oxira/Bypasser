@@ -35,8 +35,12 @@ print('BYPASSER_EMULATED_USB_PLAYBACK_OK',flush=True)
 rows=tools.manager.report('Drivers',Path('/'),Path('/tmp'))
 if not any(row.startswith('PCI   /') for row in rows) or not any(row.startswith('USB   /') for row in rows):
     raise SystemExit('Driver report missing PCI or USB summary')
-if not any(item['bus']=='USB' for item in tools.manager.device_inventory(Path('/'))):
+devices=tools.manager.device_inventory(Path('/'))
+if not any(item['bus']=='USB' for item in devices):
     raise SystemExit('Emulated USB interface missing from inventory')
+audio=[item for item in devices if item['bus']=='USB' and item['class']=='01']
+if not audio or not any(tools.usb_interface_state(item,Path('/')) is not None for item in audio):
+    raise SystemExit('USB audio interface snapshot not available to desktop')
 print('BYPASSER_DRIVER_REPORT_OK',flush=True)
 
 # Execute the documented account-level recovery CLI in an isolated temporary
