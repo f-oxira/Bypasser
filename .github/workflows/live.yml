@@ -115,6 +115,7 @@ jobs:
       - run: /usr/bin/python3 bypasser/tests/profiles.py
       - run: python3 bypasser/tests/firmware.py
       - run: python3 -B bypasser/tests/inventory.py
+      - run: python3 -B bypasser/tests/recovery-input.py
       - run: ./bypasser/tests/ci-check.sh python3 bypasser/tests/radio-tools.py
       - run: ./bypasser/tests/quick.sh
       - run: ./bypasser/tests/ci-check.sh ./bypasser/tests/install.sh

@@ -172,13 +172,33 @@ def console_line(vm, text):
     send(vm,'ret')
 
 
+def select_grub_recovery(vm):
+    # Pause the virtual clock while OCR runs. Otherwise the 4-second GRUB
+    # timeout can expire during screenshot processing on a slow CI runner.
+    path=OUT/'grub-recovery.ppm'
+    deadline=time.monotonic()+180
+    while time.monotonic()<deadline:
+        command(vm,'stop')
+        try:
+            command(vm,'screendump',filename=str(path))
+            text=subprocess.run(['tesseract',str(path),'stdout','--psm','6'],
+                                capture_output=True,text=True,timeout=10).stdout.lower()
+        finally:
+            command(vm,'cont')
+        if 'recovery console' in text:
+            send(vm,'down')
+            send(vm,'ret')
+            print('Selected GRUB recovery.',flush=True)
+            return
+        time.sleep(.1)
+    raise RuntimeError('GRUB recovery entry was not observed before timeout')
+
+
 def recovery_roundtrip(disk, password, key=None):
     with machine(disk,False) as vm:
         # The ordinary GRUB menu expires after four seconds; select only after
         # detecting its recovery entry rather than sending keys during firmware.
-        console_text(vm,'grub-recovery','recovery console',90)
-        send(vm,'down')
-        send(vm,'ret')
+        select_grub_recovery(vm)
         if key:
             unlock(vm,key)
         console_text(vm,'recovery-entry','type poweroff',180)
@@ -193,11 +213,11 @@ def recovery_roundtrip(disk, password, key=None):
         console_line(vm,'recover-desktop reset')
         console_text(vm,'recovery-reset',r'saved-[a-z0-9_]{8}',45)
         console_line(vm,"test -f .bypasser-desktop || echo reset''passed")
-        console_text(vm,'recovery-reset-check','resetpassed',30)
+        console_text(vm,'recovery-reset-check',r'(?m)^\s*resetpassed\s*$',30)
         console_line(vm,'recover-desktop restore $(recover-desktop list)')
         console_text(vm,'recovery-restore',r'saved-[a-z0-9_]{8}',45)
         console_line(vm,"test -f .bypasser-desktop && echo restore''passed")
-        console_text(vm,'recovery-restore-check','restorepassed',30)
+        console_text(vm,'recovery-restore-check',r'(?m)^\s*restorepassed\s*$',30)
         console_line(vm,'grep persistence Documents/Notes.txt')
         console_text(vm,'recovery-document','bypasser persistence check',30)
         console_line(vm,'exit')
@@ -358,6 +378,10 @@ def check_upgrade(disk,password,second,key):
 
 
 def main():
+    recovery_test = os.environ.get('CHECK_RECOVERY')=='true'
+    secure = os.environ.get('SECURE_INSTALL')=='true'
+    if recovery_test and (secure or os.environ.get('CHECK_UPDATE_MANAGER')=='true' or os.environ.get('BYPASSER_DUAL_ROOT')=='true'):
+        raise ValueError('Recovery test requires ordinary GRUB without factory-reset or UKI test')
     with tempfile.TemporaryDirectory() as folder:
         disk=Path(folder)/'test.raw'
         encrypted = os.environ.get('ENCRYPTED_INSTALL')=='true'
@@ -400,10 +424,6 @@ def main():
         if os.environ.get('BYPASSER_DUAL_ROOT')=='true':
             from installed_upgrade import transfer
             transfer(disk,key if encrypted else None)
-        secure = os.environ.get('SECURE_INSTALL')=='true'
-        recovery_test = os.environ.get('CHECK_RECOVERY')=='true'
-        if recovery_test and (secure or os.environ.get('CHECK_UPDATE_MANAGER')=='true' or os.environ.get('BYPASSER_DUAL_ROOT')=='true'):
-            raise ValueError('Recovery test requires ordinary GRUB without factory-reset or UKI test')
         if secure:
             subprocess.run([Path(__file__).with_name('secure-install.sh').resolve(),disk,
                             str(encrypted).lower()],check=True)
