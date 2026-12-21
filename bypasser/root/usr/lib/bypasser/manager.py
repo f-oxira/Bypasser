@@ -165,6 +165,13 @@ def device_inventory(root=Path('/')):
         for node in sorted((root/'sys/bus'/bus/'devices').glob('*')):
             if not re.fullmatch(pattern, node.name):
                 continue
+            # Remember the interface backing this row, not only its reusable
+            # bus address. This remains a snapshot, not a physical identity.
+            try:
+                info = node.stat()
+                identity = (info.st_dev, info.st_ino)
+            except OSError:
+                continue
             code = read(node/class_field).lower()
             # PCI class includes base, subclass and programming-interface bytes;
             # USB interface class is exactly one byte. Reject partial reads.
@@ -184,8 +191,17 @@ def device_inventory(root=Path('/')):
             except (OSError, RuntimeError):
                 # A USB interface can vanish as it is being enumerated.
                 continue
-            entries.append({'bus': bus.upper(), 'address': node.name, 'class': code,
-                            'driver': binding, 'binding': state, 'ids': ':'.join(ids)})
+            try:
+                info = node.stat()
+                if (info.st_dev, info.st_ino) != identity:
+                    continue
+            except OSError:
+                continue
+            row = {'bus': bus.upper(), 'address': node.name, 'class': code,
+                   'driver': binding, 'binding': state, 'ids': ':'.join(ids)}
+            if bus == 'usb':
+                row['_identity'] = identity  # internal only; never exported
+            entries.append(row)
     return entries
 
 

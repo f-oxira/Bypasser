@@ -341,7 +341,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (pci/'driver').symlink_to(driver)
     found=tools.manager.device_inventory(root)
     assert found==[{'bus':'PCI','address':'0000:00:02.0','class':'0x030000','driver':'i915','binding':'bound','ids':'8086:1234'},
-                   {'bus':'USB','address':'1-2:1.0','class':'03','driver':'','binding':'unbound','ids':'1d6b:0002'}]
+                   {'bus':'USB','address':'1-2:1.0','class':'03','driver':'','binding':'unbound','ids':'1d6b:0002','_identity':(usb.stat().st_dev,usb.stat().st_ino)}]
     assert 'secret-serial' not in str(found)
     assert tools.manager.device_class(found[0])=='Display'
     assert tools.manager.device_class(found[1])=='HID'
@@ -437,6 +437,30 @@ with tempfile.TemporaryDirectory() as tmp:
     assert state==(node.stat().st_ino,1)
     assert tools.usb_interface_state({**item,'address':'../invalid'},root) is None
     assert tools.usb_interface_state({**item,'class':'03'},root) is None
+    assert tools.usb_interface_state({k:v for k,v in item.items() if k!='_identity'},root) is None
+    # The same bus address can be reused by a different same-class device.
+    replacement=parent/'replacement'
+    replacement.mkdir()
+    (replacement/'bInterfaceClass').write_text('0e\n')
+    (replacement/'authorized').write_text('1\n')
+    link=parent.parent/'1-2:1.0'
+    link.unlink()
+    link.symlink_to(replacement)
+    assert tools.usb_interface_state(item,root) is None
+    link.unlink()
+    link.symlink_to(node)
+    # Swap the backing inode between reading its class and completing the row.
+    read=tools.manager.read
+    def swap_during_inventory(path):
+        result=read(path)
+        if path==link/'bInterfaceClass':
+            link.unlink()
+            link.symlink_to(replacement)
+        return result
+    with patch.object(tools.manager,'read',side_effect=swap_during_inventory):
+        assert tools.manager.device_inventory(root)==[]
+    link.unlink()
+    link.symlink_to(node)
     class VideoChannel:
         def __init__(self,change=True): self.packet=b''; self.change=change
         def sendall(self,packet):

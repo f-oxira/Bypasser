@@ -717,10 +717,15 @@ def usb_interface_state(device,root):
         return None
     node=root/'sys/bus/usb/devices'/address
     try:
-        inode=node.stat().st_ino
+        info=node.stat()
+        identity=(info.st_dev,info.st_ino)
+        inode=info.st_ino
+        if identity!=device.get('_identity'):
+            return None
         klass=manager.read(node/'bInterfaceClass')
         authorized=manager.read(node/'authorized')
-        if not 0<inode<2**64 or node.stat().st_ino!=inode:
+        info=node.stat()
+        if not 0<inode<2**64 or (info.st_dev,info.st_ino)!=identity:
             return None
     except OSError:
         return None
