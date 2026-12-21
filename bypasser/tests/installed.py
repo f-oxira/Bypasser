@@ -205,7 +205,7 @@ def recovery_roundtrip(disk, password, key=None):
         send(vm,'ret')
         console_text(vm,'recovery-login','login:',40)
         type_line(vm,'alex')
-        console_text(vm,'recovery-password','password:',40)
+        console_text(vm,'recovery-password',r'pass[wu]ord:',40)
         type_line(vm,password)
         console_text(vm,'recovery-shell','signed.in user console',45)
         console_line(vm,'id -u')
