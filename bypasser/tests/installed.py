@@ -85,6 +85,58 @@ def type_line(vm, text):
     time.sleep(.8)
 
 
+def note_visible(vm, path, expected):
+    # Enlarge the framebuffer without OCR dependencies beyond tesseract itself.
+    # Require the actual text, not just the generic Notes window or desktop.
+    deadline=time.monotonic()+25
+    text=''
+    while time.monotonic()<deadline:
+        command(vm,'screendump',filename=str(path))
+        magic,size,maxval,pixels=path.read_bytes().split(b'\n',3)
+        w,h=map(int,size.split())
+        if magic!=b'P6' or maxval!=b'255' or len(pixels)!=w*h*3:
+            raise RuntimeError('Unexpected Notes framebuffer')
+        enlarged=path.with_name(path.stem+'-large.ppm')
+        with enlarged.open('wb') as out:
+            out.write(f'P6\n{w*2} {h*2}\n255\n'.encode())
+            for y in range(h):
+                row=pixels[y*w*3:(y+1)*w*3]
+                row=b''.join(row[x:x+3]*2 for x in range(0,len(row),3))
+                out.write(row*2)
+        text=subprocess.run(['tesseract',str(enlarged),'stdout','--psm','6'],
+                            capture_output=True,text=True,timeout=15).stdout
+        if expected in text.lower():
+            return
+        time.sleep(1)
+    raise RuntimeError(f'Notes text not visible: {text[-600:]!r}')
+
+
+def power_off_signin(vm):
+    # The sign-in screen exposes Power off as a mouse target, not a keyboard
+    # shortcut. Move the default-speed PS/2 pointer from a known corner.
+    frame=OUT/'signed-out.ppm'
+    command(vm,'screendump',filename=str(frame))
+    w,h=map(int,frame.read_bytes().split(b'\n',3)[1].split())
+    def move(dx,dy):
+        command(vm,'input-send-event',events=[
+            {'type':'rel','data':{'axis':'x','value':dx}},
+            {'type':'rel','data':{'axis':'y','value':dy}}])
+        time.sleep(.04)
+    for _ in range(max(w,h)//80+3):
+        move(-80,-80)
+    x=w//2+80
+    y=(h-346)//2+(36 if h>=530 else 0)+310
+    while x or y:
+        dx=min(80,x); dy=min(80,y)
+        move(dx,dy); x-=dx; y-=dy
+    for down in (True,False):
+        command(vm,'input-send-event',events=[{'type':'btn','data':{'down':down,'button':'left'}}])
+        time.sleep(.2)
+    if vm.wait(timeout=90)!=0:
+        raise RuntimeError('Power off failed')
+    print('Sign-in Power off completed.',flush=True)
+
+
 def title_matches(frame, title):
     # Match the text against the actual desktop font, not OCR guesses about
     # similarly worded prompts. Only check the label, never the input region.
@@ -292,6 +344,29 @@ def main():
                 raise RuntimeError(f'Installed UEFI boot: {text[-500:]!r}') from error
             type_line(vm,password)
             wait_screen(vm,OUT/'installed.ppm','ce1028',40)
+            # A distinct phrase must survive the documented graphical save,
+            # sign-out, power-off and UEFI boot with the ISO detached.
+            send(vm,'2')
+            time.sleep(1)
+            for c in 'bypasser persistence check':
+                send(vm,'spc' if c==' ' else c)
+            send(vm,'ctrl','s')
+            note_visible(vm,OUT/'notes-before.ppm','bypasser persistence check')
+            send(vm,'ctrl','bracket_right')
+            send(vm,'4')
+            send(vm,'y')
+            wait_screen(vm,OUT/'signed-out.ppm','ce1028',30,surface='151518')
+            power_off_signin(vm)
+        with machine(disk,False,secure) as vm:
+            if encrypted:
+                unlock(vm,key)
+            wait_screen(vm,OUT/'persistence-login.ppm','ce1028',180,surface='151518')
+            type_line(vm,password)
+            wait_screen(vm,OUT/'persistence-desktop.ppm','ce1028',40)
+            send(vm,'2')
+            note_visible(vm,OUT/'notes-after.ppm','bypasser persistence check')
+            print('Notes graphical save survived sign-out, power-off and UEFI boot.',flush=True)
+            send(vm,'ctrl','bracket_right')
             if os.environ.get('CHECK_UPDATE_MANAGER') == 'true':
                 if os.environ.get('CHECK_SESSION_TOOLS')=='true':
                     for tool in ('Task Manager','Resource Monitor','Event Viewer'):
