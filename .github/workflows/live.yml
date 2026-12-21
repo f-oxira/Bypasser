@@ -276,9 +276,10 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
       - name: Read VM console text
         run: |
-          for frame in screens/*.ppm; do
+          shopt -s nullglob
+          for frame in screens/recovery-*.ppm screens/*.ppm; do
             text=$(tesseract "$frame" stdout --psm 6 | tail -c 1200 | tr '\n' ' ' | tr -cd '[:alnum:] .,:_/-')
-            echo "::notice::VM screen: $text"
+            echo "::notice::VM screen $(basename "$frame"): $text"
           done
   installed:
     if: ${{ inputs.install_run }}

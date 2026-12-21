@@ -151,7 +151,8 @@ def console_text(vm, name, expected, timeout=90):
             print('Console reached:',name,flush=True)
             return text
         time.sleep(.25)
-    raise RuntimeError(f'Console did not reach {name}: {text[-800:]!r}')
+    print('Console tail:', repr(text[-320:]), flush=True)
+    raise RuntimeError(f'Console did not reach {name}: {text[-160:]!r}')
 
 
 def console_line(vm, text):
