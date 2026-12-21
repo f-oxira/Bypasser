@@ -54,9 +54,16 @@ and [app rules](../bypasser/README.md#app-rules).
 Search for Task Manager to inspect live CPU and memory metrics; process rows
 remain stable until Refresh. Save work before ending a task; the confirmed
 operation sends SIGTERM, not a force kill. Device Manager reports snapshots,
-not proof that a device works. Services Manager controls session jobs, not every
-system service; its scheduling and dependencies are described in the
-[tools reference](../bypasser/README.md#bundled-apps).
+not proof that a device works. Choose **Devices** to view PCI devices and USB
+interfaces, then **Troubleshoot** for general suggestions. On a supported USB
+audio or video interface the **Access** button lets an installed owner review
+and confirm an allow/block change. This is interface authorization, not power;
+it can interrupt audio or camera use, and a multi-interface device may retain
+other functions. If a change cannot be verified, refresh and reconnect rather
+than assuming it worked. Allowing an interface may require a driver rescan.
+Other device classes cannot be toggled there. Services Manager controls session
+jobs, not every system service; its scheduling and dependencies are described in
+the [tools reference](../bypasser/README.md#bundled-apps).
 
 In a live session use Power to shut down. On an installed system the desktop
 Power action signs out; choose **Power off** on the sign-in screen. Wait for

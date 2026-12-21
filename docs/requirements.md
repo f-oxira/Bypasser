@@ -25,3 +25,15 @@ Secure Boot with disposable owner keys is a separate experimental path; it is
 not evidence of production-key or physical firmware support. The
 [hardware verification record](../HARDWARE-VERIFICATION.md) shows remaining
 physical checks.
+
+## Emulated USB audio evidence
+
+A networkless QEMU guest using the development ISO from Actions run
+50860803112
+and the current guest probe successfully sent half a second of silent PCM through
+FFmpeg and ALSA to an emulated USB audio output with QEMU's null audio backend
+in run 50865082643.
+The isolated probe reproduced the desktop's audio-device group permissions; it
+did not test audible output, microphones, headsets, simultaneous streams or
+physical hardware. USB interface authorization was tested separately in the
+same guest. This evidence is not a physical compatibility requirement.
