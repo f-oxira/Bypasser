@@ -286,7 +286,42 @@ def mount_devices(root):
         return None
 
 
-def block_observations(part, mounts):
+def swap_devices(root):
+    """Snapshot directly referenced swap devices/files, never their paths.
+
+    Unreadable entries make the whole result unknown. A mapped swap device
+    does not identify its underlying disks. This is not a safety check.
+    """
+    try:
+        lines=(root/'proc/swaps').read_text().splitlines()
+        if not lines or lines[0].split()!=['Filename','Type','Size','Used','Priority']:
+            return None
+        devices=set()
+        for line in lines[1:]:
+            fields=line.split()
+            if (len(fields)!=5 or fields[1] not in ('partition','file') or
+                    not fields[2].isascii() or not fields[2].isdecimal() or
+                    not fields[3].isascii() or not fields[3].isdecimal() or
+                    not re.fullmatch(r'-?[0-9]+',fields[4])):
+                return None
+            name=re.sub(r'\\([0-7]{3})',lambda m:chr(int(m.group(1),8)),fields[0])
+            path=Path(name)
+            if not path.is_absolute() or '..' in path.parts or '\0' in name:
+                return None
+            info=(root/name.lstrip('/')).stat()
+            if fields[1]=='partition' and stat.S_ISBLK(info.st_mode):
+                number=info.st_rdev
+            elif fields[1]=='file' and stat.S_ISREG(info.st_mode):
+                number=info.st_dev
+            else:
+                return None
+            devices.add(f'{os.major(number)}:{os.minor(number)}')
+        return devices
+    except (OSError,UnicodeError,ValueError,OverflowError):
+        return None
+
+
+def block_observations(part, mounts, swaps=None):
     """Report observed flags, not whether a block device is safe to change."""
     number=read(part/'dev')
     if mounts is None or not re.fullmatch(r'[0-9]+:[0-9]+',number):
@@ -298,7 +333,9 @@ def block_observations(part, mounts):
         held='present' if any((part/'holders').iterdir()) else 'not seen'
     except OSError:
         held='unknown'
-    return [f'  Mount: {mounted}', f'  Read-only: {ro} / Holders: {held}']
+    swap=('unknown' if swaps is None or not re.fullmatch(r'[0-9]+:[0-9]+',number) else
+          'observed' if number in swaps else 'not observed')
+    return [f'  Mount: {mounted}', f'  Read-only: {ro} / Holders: {held}', f'  Swap: {swap}']
 
 
 def report(page, root=Path('/'), home=None):
@@ -310,6 +347,7 @@ def report(page, root=Path('/'), home=None):
         rows = ['Installed system' if installed else 'Live session / changes are temporary',
                 'Snapshots are not safe-to-format checks.']
         mounts=mount_devices(root)
+        swaps=swap_devices(root)
         for label, path in [('System', root), ('Home', home)]:
             total, _, free = shutil.disk_usage(path)
             rows.append(f'{label}: {free/2**30:.1f} of {total/2**30:.1f} GiB free')
@@ -322,7 +360,7 @@ def report(page, root=Path('/'), home=None):
                 if read(disk/'removable') == '1':
                     flags.append('removable')
                 rows.append(f'{disk.name}   /   {int(sectors)/2**21:.1f} GiB ' + ', '.join(flags))
-                rows.extend(block_observations(disk,mounts))
+                rows.extend(block_observations(disk,mounts,swaps))
                 for part in sorted(disk.glob('*/partition')):
                     size = read(part.parent/'size')
                     if not size.isdecimal():
@@ -332,7 +370,7 @@ def report(page, root=Path('/'), home=None):
                         if read(holder/'dm/uuid').startswith('CRYPT-LUKS'):
                             suffix = ' / LUKS open'
                     rows.append(f'  {part.parent.name}   {int(size)/2048:.0f} MiB{suffix}')
-                    rows.extend(block_observations(part.parent,mounts))
+                    rows.extend(block_observations(part.parent,mounts,swaps))
         return rows
     if page == 'Drivers':
         rows = ['Kernel   /   ' + platform.release()[:26]]

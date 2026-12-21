@@ -336,3 +336,52 @@ with tempfile.TemporaryDirectory() as tmp:
         assert 'PCI network' not in diagnostics(root)
         assert device_inventory(root)[-1]['binding']=='unknown'
 print('Hardware reports distinguish unknown binding from unbound and ignore incomplete classes.')
+
+# Swap observations are conservative and omit both block paths and swapfile
+# names. Unreadable or malformed entries make absence unknown, not safe.
+from manager import swap_devices, block_observations
+from unittest.mock import patch
+from types import SimpleNamespace
+import os
+import stat
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    swaps=root/'proc/swaps'
+    swaps.parent.mkdir()
+    header='Filename\tType\tSize\tUsed\tPriority\n'
+    assert swap_devices(root) is None
+    swaps.write_text(header)
+    assert swap_devices(root)==set()
+    block=root/'dev/test'
+    block.parent.mkdir()
+    block.touch()
+    file=root/'hidden swap'
+    file.write_text('fixture')
+    swaps.write_text(header+'/dev/test partition 100 0 -2\n/hidden\\040swap file 200 0 -3\n')
+    original=Path.stat
+    def fake_stat(path,*args,**kwargs):
+        if path==block:
+            return SimpleNamespace(st_mode=stat.S_IFBLK|0o600,st_rdev=os.makedev(254,2))
+        return original(path,*args,**kwargs)
+    with patch.object(Path,'stat',fake_stat):
+        observed=swap_devices(root)
+    file_stat=file.stat()
+    assert observed=={'254:2',f'{os.major(file_stat.st_dev)}:{os.minor(file_stat.st_dev)}'}
+    part=root/'sys/block/vda/vda2'
+    part.mkdir(parents=True)
+    (part/'dev').write_text('254:2')
+    (part/'ro').write_text('0')
+    (part/'holders').mkdir()
+    assert '  Swap: observed' in block_observations(part,set(),observed)
+    assert '  Swap: not observed' in block_observations(part,set(),set())
+    assert '  Swap: unknown' in block_observations(part,set(),None)
+    swaps.write_text(header+'/dev/missing partition 100 0 -2\n')
+    assert swap_devices(root) is None
+    for bad in ('/../escape partition 100 0 -2','relative file 100 0 -2',
+                '/dev/test partition invalid 0 -2','/dev/test unknown 100 0 -2',
+                '/dev/test partition 100 0 -2 extra'):
+        swaps.write_text(header+bad+'\n')
+        assert swap_devices(root) is None
+    swaps.write_text('bad header\n')
+    assert swap_devices(root) is None
+print('Swap observations reject uncertain inputs and omit source names.')
