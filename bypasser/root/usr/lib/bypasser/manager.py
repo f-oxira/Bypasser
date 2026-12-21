@@ -80,6 +80,25 @@ def hardware(root):
     return rows
 
 
+def driver_binding(node):
+    """Return (state, name); missing, broken and unreadable are distinct."""
+    link=node/'driver'
+    try:
+        mode=link.lstat().st_mode
+    except FileNotFoundError:
+        return ('unbound','') if node.exists() else ('unknown','')
+    except OSError:
+        return 'unknown',''
+    if not stat.S_ISLNK(mode):
+        return 'unknown',''
+    try:
+        name=link.resolve(strict=True).name
+        name=''.join(c if c.isascii() and (c.isalnum() or c in '_-.') else '?' for c in name)[:30]
+        return ('bound',name) if name else ('unknown','')
+    except (OSError,RuntimeError):
+        return 'unknown',''
+
+
 def diagnostics(root=Path('/')):
     """Read only fixed kernel attributes. Never export device or network names."""
     classes = root/'sys/class'
@@ -106,19 +125,28 @@ def diagnostics(root=Path('/')):
         ('usb','bInterfaceClass',{'01':'audio','03':'input','08':'storage','0e':'video','e0':'wireless'})]:
         devices = root/'sys/bus'/bus/'devices'
         counts = {}
+        uncertain = {}
         scanned = 0
         for node in devices.glob('*'):
-            code = read(node/field).lower().removeprefix('0x')[:2]
+            raw = read(node/field).lower().removeprefix('0x')
+            if not re.fullmatch(r'[0-9a-f]{6}' if bus=='pci' else r'[0-9a-f]{2}', raw):
+                continue
+            code = raw[:2]
             if code not in groups:
                 continue
             scanned += 1
-            if not (node/'driver').is_symlink():
-                group = groups[code]
+            state, _ = driver_binding(node)
+            group = groups[code]
+            if state == 'unbound':
                 counts[group] = counts.get(group,0)+1
+            elif state == 'unknown':
+                uncertain[group] = uncertain.get(group,0)+1
         label = bus.upper()
         checks[label+' endpoints'] = str(scanned) if devices.is_dir() else 'Unknown'
         for group, count in sorted(counts.items()):
             checks[label+' '+group] = f'{count} unbound; review'
+        for group, count in sorted(uncertain.items()):
+            checks[label+' '+group+' unknown'] = f'{count} binding(s); refresh'
     return checks
 
 
@@ -142,29 +170,11 @@ def device_inventory(root=Path('/')):
             # USB interface class is exactly one byte. Reject partial reads.
             if not re.fullmatch(r'(?:0x)?[0-9a-f]{6}' if bus=='pci' else r'(?:0x)?[0-9a-f]{2}', code):
                 continue
-            driver = node/'driver'
-            # Distinguish no link from an unreadable or disappearing link. A
-            # hotplug race can invalidate any part of this point-in-time view.
+            # The row may vanish while it is read; never present a broken
+            # binding link as a confirmed driver or a confirmed absence.
             if not node.exists():
                 continue
-            binding = ''
-            state = 'unknown'
-            try:
-                mode = driver.lstat().st_mode
-            except FileNotFoundError:
-                if node.exists():
-                    state = 'unbound'
-            except OSError:
-                pass
-            else:
-                if stat.S_ISLNK(mode):
-                    try:
-                        binding = driver.resolve(strict=True).name
-                        binding = ''.join(c if c.isascii() and (c.isalnum() or c in '_-.') else '?' for c in binding)[:30]
-                        if binding:
-                            state = 'bound'
-                    except (OSError, RuntimeError):
-                        pass
+            state, binding = driver_binding(node)
             ids = []
             try:
                 parent = node if bus == 'pci' else node.resolve(strict=True).parent

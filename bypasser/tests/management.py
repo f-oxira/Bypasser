@@ -304,3 +304,35 @@ with tempfile.TemporaryDirectory() as tmp:
     assert path!=save_snapshot(second,root) and path.stat().st_mode & 0o777 == 0o600
     assert json.loads(path.read_text())==first and 'private-' not in path.read_text()
 print('Driver binding, link detection and private hardware reports passed.')
+
+# Broken links and unreadable bindings are not silently reported as healthy
+# or confidently unbound. Incomplete class reads do not become endpoints.
+with tempfile.TemporaryDirectory() as tmp:
+    from unittest.mock import patch
+    from manager import diagnostics, device_inventory
+    root=Path(tmp)
+    base=root/'sys/bus/pci/devices'
+    for slot in range(5):
+        node=base/f'0000:00:0{slot}.0'
+        node.mkdir(parents=True)
+        (node/'class').write_text('0x020000' if slot<4 else '0x02')
+    (base/'0000:00:00.0/driver').symlink_to(root/'missing')
+    (base/'0000:00:01.0/driver').write_text('not a symlink')
+    (base/'0000:00:02.0/driver').symlink_to(root)
+    rows=diagnostics(root)
+    assert rows['PCI endpoints']=='4'
+    assert rows['PCI network']=='1 unbound; review'
+    assert rows['PCI network unknown']=='2 binding(s); refresh'
+    assert all(len(f'{key}: {value}')<=42 for key,value in rows.items() if key.startswith('PCI network'))
+    states=[d['binding'] for d in device_inventory(root)]
+    assert states==['unknown','unknown','bound','unbound']
+    link=base/'0000:00:03.0/driver'
+    original=Path.lstat
+    def denied(path,*args,**kwargs):
+        if path==link: raise PermissionError('denied')
+        return original(path,*args,**kwargs)
+    with patch.object(Path,'lstat',denied):
+        assert diagnostics(root)['PCI network unknown']=='3 binding(s); refresh'
+        assert 'PCI network' not in diagnostics(root)
+        assert device_inventory(root)[-1]['binding']=='unknown'
+print('Hardware reports distinguish unknown binding from unbound and ignore incomplete classes.')

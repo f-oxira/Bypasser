@@ -41,7 +41,7 @@ static void software_page(void)
     if (!strcmp(dialog[0],"manage") && !strcmp(dialog[1],"Tools: Services Manager"))
         software_button(x+w-184,y+14,112,'d',"Details",false);
     if (!strcmp(dialog[0],"manage") && !strcmp(dialog[1],"Tools: Device properties") && dialog[2][0]=='@')
-        software_button(x+w-184,y+14,112,'g',"Video",false);
+        software_button(x+w-184,y+14,112,'g',"Access",false);
     if (!strcmp(dialog[0],"manage")) {
         if (!strncmp(dialog[1],"Tools: ",7)) {
             label(x+20,y+60,dialog[1]+7,2);
