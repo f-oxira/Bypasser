@@ -15,6 +15,21 @@ os.environ['HOME']='/tmp'
 sys.path.insert(0,'/session-test')
 import tools
 
+# Exercise ALSA userspace through the emulated USB sound card as the regular
+# desktop user. QEMU uses its null audio backend: no audible or physical claim.
+import re
+cards=Path('/proc/asound/cards').read_text()
+match=re.search(r'^\s*(\d+) \[[^]]+\]:[^\n]*(?:USB|Audio)',cards,re.MULTILINE|re.IGNORECASE)
+if not match:
+    raise SystemExit('Emulated USB audio card not enumerated: '+cards)
+card=match.group(1)
+play=subprocess.run(['/usr/bin/ffmpeg','-nostdin','-loglevel','error','-f','s16le',
+                     '-ar','48000','-ac','2','-i','pipe:0','-f','alsa','hw:'+card+',0'],
+                    input=bytes(48000*2*2//2),capture_output=True,timeout=30)
+if play.returncode:
+    raise SystemExit('Emulated ALSA playback failed: '+play.stderr.decode(errors='replace'))
+print('BYPASSER_EMULATED_USB_PLAYBACK_OK',flush=True)
+
 # Inspect actual guest PCI/USB sysfs as the unprivileged desktop user. This
 # verifies observation only, not functioning hardware or successful binding.
 rows=tools.manager.report('Drivers',Path('/'),Path('/tmp'))
