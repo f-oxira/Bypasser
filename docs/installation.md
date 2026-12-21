@@ -27,9 +27,12 @@ files elsewhere. The development ISO is unsigned and is not a stable release.
    UEFI as described in the VM guide. Sign in, open Notes, enter a test line
    and press Ctrl+S. Check the save status. Sign out, select Power off at the
    sign-in screen, then boot again and open Notes to check the line persisted.
-   This is a manual verification instruction, not a claim that this exact
-   round-trip has passed in the automated VM suite. Do not treat a green build
-   or a screenshot as proof of persistence.
+   A networkless QEMU test performed this round-trip on a disposable virtio
+   disk using the development ISO from Actions run 50662459078; the test run
+   was 50813935872. It checked the displayed note before and after powering
+   off and booting without the ISO. This is VM evidence for that ISO and
+   configuration, not verification of another build or physical storage.
+   Repeat the check for your own test install and keep independent backups.
 
 The default GRUB path needs Secure Boot off. The experimental owner-signed UKI
 path is separate and uses disposable VM keys; neither that test nor these
