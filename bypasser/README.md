@@ -898,8 +898,11 @@ check timer or fall back to an older image. Use
 `bypass-update status` to inspect, or `bypass-update off` to stop automatic checks.
 Disabling does not delete previously staged images. BPM subscriptions are separate.
 
-The source is the latest published stable `vX.Y.Z` release of `f-oxira/Bypasser`,
-not branch commits or CI artifacts. A listing alone is not verified. Staging
+The source is the latest published non-prerelease `vX.Y.Z` release of
+`f-oxira/Bypasser`, not branch commits or CI artifacts. This GitHub flag is
+not an enforced stable metadata channel: signed `development` and `stable`
+metadata are both accepted. See [channel status](../docs/release-channels.md).
+A listing alone is not verified. Staging
 requires the owner's raw Ed25519 public key provisioned independently at
 `/etc/bypasser/release.pub`, plus `release.json`, `SHA512SUMS`, `SHA512SUMS.sig`,
 `bypasser.iso` and `bypasser.iso.sig` release assets. Never put a private key on
