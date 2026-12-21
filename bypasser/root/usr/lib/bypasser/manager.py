@@ -277,8 +277,11 @@ def mount_devices(root):
         for line in lines:
             fields=line.split()
             separator=fields.index('-')
-            if (separator<6 or len(fields)<separator+4 or not fields[0].isdecimal()
-                    or not fields[1].isdecimal() or not re.fullmatch(r'[0-9]+:[0-9]+',fields[2])):
+            if (separator<6 or len(fields)!=separator+4
+                    or not re.fullmatch(r'[0-9]+',fields[0])
+                    or not re.fullmatch(r'[0-9]+',fields[1])
+                    or not re.fullmatch(r'[0-9]+:[0-9]+',fields[2])
+                    or not fields[3].startswith('/') or not fields[4].startswith('/')):
                 return None
             devices.add(fields[2])
         return devices

@@ -183,6 +183,29 @@ with tempfile.TemporaryDirectory() as tmp:
     assert all(len(row)<=42 for row in report('Storage',root,root) if row.startswith(('  Mount:', '  Read-only:')))
 print('Clock agreement, drift limits, cancellation and disk inventory passed.')
 
+# A malformed mountinfo record cannot support an absence claim, even when a
+# separate valid record happens to contain a known disk. Optional propagation
+# fields and kernel-escaped spaces remain valid and never reveal paths.
+from manager import mount_devices
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    table=root/'proc/self/mountinfo'
+    table.parent.mkdir(parents=True)
+    valid='30 21 254:2 /private\\040root /secret\\040mount rw shared:2 - ext4 /dev/vda2 rw\n'
+    table.write_text(valid)
+    assert mount_devices(root)=={'254:2'}
+    for malformed in (
+        '٣٠ 21 254:3 / /mnt rw - ext4 /dev/vda3 rw',
+        '30 ٢١ 254:3 / /mnt rw - ext4 /dev/vda3 rw',
+        '30 21 254:3 relative /mnt rw - ext4 /dev/vda3 rw',
+        '30 21 254:3 / relative rw - ext4 /dev/vda3 rw',
+        '30 21 254:3 / /mnt rw - ext4 /dev/vda3 rw extra',
+        '30 21 254:3 / /mnt rw - ext4 /dev/vda3',
+    ):
+        table.write_text(valid+malformed+'\n')
+        assert mount_devices(root) is None
+print('Mount observations reject malformed records and accept propagation fields.')
+
 from recovery import gui as recovery_gui
 from unittest.mock import patch
 with tempfile.TemporaryDirectory() as tmp:
