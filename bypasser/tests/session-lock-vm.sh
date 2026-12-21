@@ -29,6 +29,11 @@ cat >override/test-start <<'START'
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 /bin/busybox chmod 1777 /tmp
 /session-test/video-guard-probe || echo 'Guest USB audio/video guard checks failed'
+# Match the normal /etc/start desktop-group permissions without starting services.
+for dev in /dev/snd/controlC* /dev/snd/pcm*p /dev/snd/pcm*c; do
+    [ -e "$dev" ] || continue
+    /bin/busybox chgrp 1000 "$dev" && /bin/busybox chmod 660 "$dev"
+done
 /usr/bin/python3 -I -u /session-test/guest.py || echo 'Guest session-lock checks failed'
 /session-test/audio-interface-probe || echo 'Guest USB audio interface checks failed'
 /bin/busybox poweroff -f
