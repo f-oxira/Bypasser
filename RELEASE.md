@@ -104,6 +104,8 @@ is separate. Never copy test keys or test firmware variable files to real hardwa
 - Review all failed/skipped steps. The EFI probe requires firmware to accept a
   signed child and reject unsigned and byte-altered children explicitly. The
   installed test is a separate check of the actual boot path.
+- Use the [redistribution review preparation](docs/redistribution-review.md)
+  and retain each build’s evidence; it is not legal approval or a complete SBOM.
 - Before wider distribution, audit licences and corresponding sources for all
   bundled components, review native clients and firmware on target hardware,
   test recovery and upgrades, and arrange an independent security review.

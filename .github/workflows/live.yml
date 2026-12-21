@@ -110,6 +110,7 @@ jobs:
       - run: python3 -B bypasser/tests/recycle.py
       - run: /usr/bin/python3 bypasser/tests/profiles.py
       - run: python3 bypasser/tests/firmware.py
+      - run: python3 -B bypasser/tests/inventory.py
       - run: ./bypasser/tests/ci-check.sh python3 bypasser/tests/radio-tools.py
       - run: ./bypasser/tests/quick.sh
       - run: ./bypasser/tests/ci-check.sh ./bypasser/tests/install.sh
@@ -181,6 +182,20 @@ jobs:
         run: ./bypasser/tests/ci-check.sh ./bypasser/build.sh
         env:
           USERSPACE_ONLY: ${{ inputs.userspace_only }}
+      - name: Record redistribution review evidence
+        if: ${{ steps.image.outcome == 'success' }}
+        run: |
+          extra=()
+          if [[ "${{ inputs.userspace_only }}" == true ]]; then extra+=(--userspace-only); fi
+          python3 -B bypasser/inventory.py bypasser/out "${extra[@]}"
+      - uses: actions/upload-artifact@v6
+        if: ${{ steps.image.outcome == 'success' }}
+        with:
+          name: redistribution-preparation
+          if-no-files-found: error
+          path: |
+            bypasser/out/redistribution-inventory.json
+            bypasser/out/redistribution-kernel.config
       - run: ./bypasser/tests/ci-check.sh ./bypasser/tests/luks.sh
       - run: ./bypasser/tests/ci-check.sh ./bypasser/tests/runtime.sh
         if: ${{ !cancelled() && steps.image.outcome == 'success' }}
