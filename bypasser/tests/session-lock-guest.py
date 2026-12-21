@@ -24,6 +24,25 @@ if not any(item['bus']=='USB' for item in tools.manager.device_inventory(Path('/
     raise SystemExit('Emulated USB interface missing from inventory')
 print('BYPASSER_DRIVER_REPORT_OK',flush=True)
 
+# Execute the documented account-level recovery CLI in an isolated temporary
+# home. This is not a GRUB recovery-console or physical-device test.
+with tempfile.TemporaryDirectory() as tmp:
+    home=Path(tmp)
+    (home/'.bypasser-desktop').write_text('fixture settings')
+    (home/'document.txt').write_text('preserve document')
+    env=dict(os.environ, HOME=tmp)
+    def recover(*args):
+        return subprocess.run([sys.executable,'-I','/session-test/recovery.py',*args],
+                              check=True,env=env,text=True,capture_output=True,timeout=15).stdout.strip()
+    saved=recover('backup')
+    assert saved in recover('list').splitlines()
+    recover('reset')
+    assert not (home/'.bypasser-desktop').exists()
+    recover('restore',saved)
+    assert (home/'.bypasser-desktop').read_text()=='fixture settings'
+    assert (home/'document.txt').read_text()=='preserve document'
+print('BYPASSER_RECOVERY_CLI_OK',flush=True)
+
 with tempfile.TemporaryDirectory() as tmp:
     tools.BASE=Path(tmp)
     script=('import fcntl,sys; '

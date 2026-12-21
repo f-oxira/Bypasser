@@ -14,11 +14,22 @@ are all movable or resizable. Ctrl+] leaves a graphical app's foreground session
 
 ## Files, notes and applications
 
-Open Files/Atlas to browse documents and Notes for text. Save work before
-closing an application or shutting down. Live media is temporary; an installed
+Open Files/Atlas to browse documents. Notes is a single ASCII scratchpad at
+`~/Documents/Notes.txt`: type text and press **Ctrl+S** to save. Its status
+indicates whether saving succeeded. It cannot edit notes larger than 32,767
+bytes; use Files and vi for other text files. Closing Notes attempts a save,
+but check for errors before leaving. Live media is temporary; an installed
 user's files are in their home folder. Desktop settings backups do **not** back
 up documents; keep independent copies. Some bundled clients require network
 access, accounts or working hardware and have not been physically verified.
+
+Bundled applications include Dragon, Atlas, Notes, Gmail and VLC. Use Start to
+find them. Gmail is a web wrapper rather than an offline mail client; VLC needs
+usable media devices. Dragon's built-in window capture does not capture external
+browser or game sessions. The [applications reference](../bypasser/README.md#bundled-apps)
+explains individual features and limitations. **Software** manages BPM apps,
+not arbitrary Windows, Debian or RPM installers; see the
+[package manager reference](../bypasser/README.md#bypass-package-manager-bpm).
 
 ## Network and sound
 
@@ -41,8 +52,14 @@ and [app rules](../bypasser/README.md#app-rules).
 ## System tools and shutdown
 
 Search for Task Manager to inspect live CPU and memory metrics; process rows
-remain stable until Refresh. Device Manager reports snapshots, not proof that a
-device works. Save work before ending a task. Use the Power control to shut
-down; in a VM wait for shutdown before detaching media. For troubleshooting,
-see [recovery](recovery.md). For details and keyboard controls consult the
+remain stable until Refresh. Save work before ending a task; the confirmed
+operation sends SIGTERM, not a force kill. Device Manager reports snapshots,
+not proof that a device works. Services Manager controls session jobs, not every
+system service; its scheduling and dependencies are described in the
+[tools reference](../bypasser/README.md#bundled-apps).
+
+In a live session use Power to shut down. On an installed system the desktop
+Power action signs out; choose **Power off** on the sign-in screen. Wait for
+the VM to stop before detaching media. For troubleshooting, see
+[recovery](recovery.md). For details and keyboard controls consult the
 [feature reference](../bypasser/README.md).

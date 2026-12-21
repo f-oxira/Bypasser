@@ -15,6 +15,19 @@ and [security guidance](../SECURITY.md) for additional details.
 | Desktop preferences broken | Boot the ordinary GRUB **Recovery console**, unlock if required, and sign in normally. Run `recover-desktop list` or `recover-desktop reset`; then exit, power off and reboot. This is not root access and does not repair files or accounts. |
 | Network or hardware unavailable | Check connections and configuration, refresh Device Manager and review Driver Manager. Detection and driver binding are not functional tests. Physical compatibility is unverified. |
 
+## Desktop preferences from the recovery console
+
+This applies to the ordinary GRUB-installed VM, not the owner-signed UKI path.
+Select **Bypasser | Recovery console**, unlock the disk if it is encrypted,
+and sign in with the account's normal password. `recover-desktop list` lists
+existing preference backups. `recover-desktop backup` saves preferences,
+wallpaper and avatar; `recover-desktop reset` first attempts a backup and then
+removes those settings. To restore a listed backup use `recover-desktop restore
+saved-XXXXXXXX`, replacing the example with the exact listed name. Exit the
+console, shut down and start a fresh session. These snapshots are not backups
+of documents or installed applications. The automated recovery tests use
+fixtures; this guide has not been independently walked through on real hardware.
+
 ## Know the difference before resetting
 
 A desktop preferences reset affects preferences, wallpaper and avatar, not your

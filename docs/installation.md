@@ -24,9 +24,12 @@ files elsewhere. The development ISO is unsigned and is not a stable release.
    is separate from the account password. Keep both securely; an account
    recovery code does not unlock LUKS. An interruption can leave a partial install.
 5. After success, power off, detach the ISO, and boot the same virtual disk with
-   UEFI as described in the VM guide. Sign in and check persistence by saving a
-   test file, shutting down, booting again and opening it. Do not treat a green
-   build or a screenshot as proof of persistence.
+   UEFI as described in the VM guide. Sign in, open Notes, enter a test line
+   and press Ctrl+S. Check the save status. Sign out, select Power off at the
+   sign-in screen, then boot again and open Notes to check the line persisted.
+   This is a manual verification instruction, not a claim that this exact
+   round-trip has passed in the automated VM suite. Do not treat a green build
+   or a screenshot as proof of persistence.
 
 The default GRUB path needs Secure Boot off. The experimental owner-signed UKI
 path is separate and uses disposable VM keys; neither that test nor these
