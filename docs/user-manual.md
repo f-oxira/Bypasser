@@ -61,9 +61,13 @@ and confirm an allow/block change. This is interface authorization, not power;
 it can interrupt audio or camera use, and a multi-interface device may retain
 other functions. If a change cannot be verified, refresh and reconnect rather
 than assuming it worked. Allowing an interface may require a driver rescan.
-Other device classes cannot be toggled there. Services Manager controls session
-jobs, not every system service; its scheduling and dependencies are described in
-the [tools reference](../bypasser/README.md#bundled-apps).
+Other device classes cannot be toggled there. Disk Management reports a
+point-in-time view of disks, partitions, mounts, holders, read-only flags and
+directly observed swap use. **Not observed does not mean safe to modify**:
+mount namespaces, mapped/layered swap and changing devices can conceal use.
+It does not resize or format existing partitions. Services Manager controls
+session jobs, not every system service; its scheduling and dependencies are
+described in the [tools reference](../bypasser/README.md#bundled-apps).
 
 In a live session use Power to shut down. On an installed system the desktop
 Power action signs out; choose **Power off** on the sign-in screen. Wait for

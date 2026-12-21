@@ -18,7 +18,9 @@ files elsewhere. The development ISO is unsigned and is not a stable release.
    [installation prototype](../bypasser/README.md#installation-prototype--disposable-virtual-machines-only)
    and [blank virtual disks](../bypasser/README.md#blank-virtual-disks) for
    preparation and LUKS2 limitations. If a disk is missing, stop and investigate;
-   do not work around a refusal by selecting another disk.
+   do not work around a refusal by selecting another disk. Disk Management's
+   mount, holder and swap observations are snapshots, not authorization to
+   resize or format a device; layered swap or other uses can be missed.
 4. Review the selected virtual disk and partitions, set the account password,
    and enter the exact confirmation shown. An optional disk encryption passphrase
    is separate from the account password. Keep both securely; an account
