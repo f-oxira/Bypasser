@@ -9,7 +9,7 @@ with patch.object(installed,'send',side_effect=lambda vm,*event: keys.append(eve
     assert ('shift','d') in keys and ('shift','n') in keys
     assert ('slash',) in keys and ('dot',) in keys and keys[-1]==('ret',)
     keys.clear()
-    installed.console_line(None,"test -f .bypasser-desktop || echo reset''passed")
+    installed.console_line(None,"test -f .bypasser-desktop || echo 12''345")
     assert keys.count(('shift','backslash'))==2
     assert keys.count(('apostrophe',))==2
     keys.clear()
