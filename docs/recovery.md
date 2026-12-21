@@ -25,8 +25,13 @@ wallpaper and avatar; `recover-desktop reset` first attempts a backup and then
 removes those settings. To restore a listed backup use `recover-desktop restore
 saved-XXXXXXXX`, replacing the example with the exact listed name. Exit the
 console, shut down and start a fresh session. These snapshots are not backups
-of documents or installed applications. The automated recovery tests use
-fixtures; this guide has not been independently walked through on real hardware.
+of documents or installed applications. A networkless QEMU test (Actions run
+50845135819, using the development ISO from run 50816079608) selected the
+ordinary GRUB recovery entry, signed in as the installed account, reset and
+restored a test preference file, checked a Notes document was still present,
+and powered off. The test used a disposable unencrypted virtio disk; it did
+not verify LUKS recovery, the owner-signed UKI path or physical hardware.
+This guide has not been independently walked through on real hardware.
 
 ## Know the difference before resetting
 
