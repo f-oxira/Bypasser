@@ -482,10 +482,12 @@ mixer and newly launched programs that respect `ALSA_CARD`. This is not
 per-app routing. A missing card falls back to the default at sign-in.
 
 The desktop account has access to ALSA playback and capture devices present
-at startup. The panel reads Master playback and Capture gain/switches when
+at startup. The `audio` group name aliases the desktop group for ALSA's shared
+PCM defaults; the audio timer is exposed to app sandboxes only when playback or
+microphone permission is granted. The panel reads Master playback and Capture gain/switches when
 available. Muting changes the selected mixer switch, not a system-wide
 microphone permission. Adjusting gain does not explicitly unmute capture.
-In Atlas, open the file actions for a local music file and choose **Play in background**. Stop VLC from App volume on the desktop. Concurrent sound depends on ALSA and the hardware.
+In Atlas, open the file actions for a local music file and choose **Play in background**. Stop VLC from App volume on the desktop. Concurrent sound depends on ALSA and the hardware; separate app sandboxes use separate IPC namespaces, so simultaneous playback across them is not established.
 
 Use **Alt+M** in the X11 display helper to open the mixer without closing the running application. Esc or Back returns to it.
 The [Sound preview](previews/settings/audio-controls.png) uses simulated readings.

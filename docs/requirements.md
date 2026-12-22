@@ -46,3 +46,13 @@ playback; QEMU used a null audio backend. QEMU's USB audio device in this test
 is output-only, so this was **not** a USB microphone or headset capture test.
 It does not establish audible playback, recording quality, Bluetooth support,
 physical device compatibility or the Mixer's stream-selection behaviour.
+
+An additional networkless probe (Actions run 51060364274, using the same ISO
+and current group, permissions and probe code) exercised the shipped ALSA
+per-app gain effect on the emulated HDA device. It observed the advisory stream
+lock, changed its gain byte, and observed the lock release; it also ran two
+effect streams in one IPC namespace and a separate single sandboxed stream.
+The older ISO was supplied with this checkout's group mapping and reproduced
+startup audio-device permissions. This does not establish audible gain, actual
+graphical app behaviour, concurrent streams across isolated sandboxes, or
+physical and Bluetooth hardware support.
