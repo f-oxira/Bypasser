@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+python3 -B tests/draft-release.py
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 printf 'fixture' > "$work/bypasser.iso"

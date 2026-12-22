@@ -1,0 +1,80 @@
+name: Prepare unsigned development draft
+on:
+  workflow_dispatch:
+    inputs:
+      source_run:
+        description: Successful full build and install-test run ID
+        type: string
+        required: true
+      revision:
+        description: Independently confirmed full Git commit of that build
+        type: string
+        required: true
+      tag:
+        description: Existing tag vVERSION-dev.RUN_ID pointing to that commit
+        type: string
+        required: true
+permissions:
+  contents: write
+  actions: read
+jobs:
+  draft:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate requested identifiers
+        env:
+          RUN_ID: ${{ inputs.source_run }}
+          REVISION: ${{ inputs.revision }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]]
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[1-9][0-9]{0,19}$ ]]
+      - name: Download existing build
+        uses: actions/download-artifact@v7
+        with:
+          name: bypasser-live
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source_run }}
+      - name: Check build, artifact and existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.source_run }}
+          REVISION: ${{ inputs.revision }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > "$RUNNER_TEMP/run.json"
+          attempt=$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1])).get("run_attempt"); assert type(v)==int and v>0; print(v)' "$RUNNER_TEMP/run.json")
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$attempt/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json"
+          tag_commit=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          python3 -B bypasser/draft_release.py --run "$RUNNER_TEMP/run.json" --jobs "$RUNNER_TEMP/jobs.json" \
+            --folder candidate --run-id "$RUN_ID" --revision "$REVISION" --tag "$TAG" \
+            --tag-commit "$tag_commit" --repository "$GITHUB_REPOSITORY"
+      - name: Create draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.source_run }}
+          REVISION: ${{ inputs.revision }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          # Refuse to create or update a tag. Recheck the remote immediately
+          # before draft creation; protected immutable tags are still required.
+          remote_tag=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.sha')
+          tag_commit=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          [[ "$tag_commit" == "$REVISION" ]]
+          local_tag=$(git rev-parse --verify "refs/tags/$TAG")
+          [[ "$remote_tag" == "$local_tag" ]]
+          printf '%s\n\n%s\n%s\n\n%s\n' \
+            'UNSIGNED EXPERIMENTAL DEVELOPMENT IMAGE. Not a stable release; VM testing only.' \
+            "Source revision: $REVISION" "Build run: $RUN_ID" \
+            'Checksums detect corruption, not malicious substitution. Review release gates before any publication.' > "$RUNNER_TEMP/notes.txt"
+          gh release create "$TAG" candidate/bypasser.iso candidate/release.json candidate/SHA512SUMS \
+            --verify-tag --draft --prerelease --title "Development candidate $TAG" --notes-file "$RUNNER_TEMP/notes.txt"

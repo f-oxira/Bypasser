@@ -96,7 +96,9 @@ is separate. Never copy test keys or test firmware variable files to real hardwa
 ## Maintainer release gates
 
 See [version and channel status](docs/release-channels.md): stable-channel
-isolation and production distribution are not yet established.
+isolation and production distribution are not yet established. The optional
+manual development-draft workflow described there does not publish or sign a
+release and is not a substitute for these gates.
 
 - Build from a clean revision. Update `bypasser/root/etc/os-release` for a new
   series; `release.py` reads it rather than maintaining a second build constant.

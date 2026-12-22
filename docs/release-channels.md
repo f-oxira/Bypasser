@@ -28,6 +28,27 @@ installation or treat its checksum as a publisher signature.
   and [OS update reference](../bypasser/README.md#optional-github-updates). Fixture signing
   keys and owner-signed VM boot tests are not production trust infrastructure.
 
+## Experimental draft automation
+
+The manual `Prepare unsigned development draft` workflow is a preparation
+step, not stable release automation. Once available on the repository's default
+branch, an authorized maintainer can select trusted workflow code, a successful
+full ISO build with the live-boot and graphical installation checks, its
+independently confirmed revision, and an existing `vVERSION-dev.RUN_ID` tag
+pointing to that revision. The workflow verifies the run's job/step results,
+checksums and metadata, refuses disposable dual-root test-key builds, checks
+the existing tag, and creates an **unpublished prerelease draft** with the three
+unsigned development artifacts. It does not create a tag, sign, publish,
+promote or replace an existing release. Fixture tests cover its evidence gate;
+they do not demonstrate an actual GitHub draft or prove a build is trustworthy.
+
+Only use trusted workflow code and review the source, complete build evidence,
+licensing and release gates independently. CI checks and checksums are not
+publisher authentication. The tag must be protected against movement: the
+workflow checks it immediately before draft creation, but cannot make that
+check and GitHub's release creation atomic. This experimental draft path does
+not establish a production signing, channel, or distribution process.
+
 ## Before a stable channel is claimed
 
 Agree and implement release/channel selection, promotion and downgrade rules;
