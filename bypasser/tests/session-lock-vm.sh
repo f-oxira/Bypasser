@@ -14,6 +14,8 @@ sed 's@exec switch_root /mnt /sbin/init@exec /bin/sh /probe.sh@' "$src/root/init
 chmod 755 override/init
 cp "$src/root/usr/lib/bypasser/"{tools,manager,printing,recovery}.py override/session-test/
 cp "$src/tests/session-lock-guest.py" override/session-test/guest.py
+# Exercise this checkout's group mapping even when reusing an older ISO.
+cp "$src/root/etc/group" override/session-test/group
 # Compile the current Task Manager sampler; the guest ISO is intentionally older.
 (cd "$src" && gcc -Wall -Wextra -Werror -Os -static tests/task-live-guest.c -o "$work/override/session-test/task-live-probe")
 (cd "$src" && gcc -Wall -Wextra -Werror -Os -static tests/video-guard-guest.c -lcrypt -o "$work/override/session-test/video-guard-probe")
@@ -21,6 +23,7 @@ cp "$src/tests/session-lock-guest.py" override/session-test/guest.py
 cat >override/probe.sh <<'PROBE'
 set -e
 /bin/busybox cp -r /session-test /mnt/
+/bin/busybox cp /session-test/group /mnt/etc/group
 /bin/busybox touch /mnt/session-lock-test
 /bin/busybox cp /test-start /mnt/
 exec switch_root /mnt /bin/sh /test-start
