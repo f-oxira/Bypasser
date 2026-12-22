@@ -112,6 +112,52 @@ with tempfile.TemporaryDirectory() as tmp:
             player.communicate()
 print('BYPASSER_EMULATED_MIXER_STREAM_OK',flush=True)
 
+# Two separate ALSA effect instances share this guest's IPC namespace. Verify
+# both per-app locks concurrently; this does not cover isolated app sandboxes.
+with tempfile.TemporaryDirectory() as tmp:
+    gains=[Path(tmp)/name for name in ('first','second')]
+    players=[]
+    files=[]
+    try:
+        for gain in gains:
+            gain.write_bytes(bytes([50]))
+            env=dict(os.environ, ALSA_CONFIG_PATH='/usr/share/bypasser/volume.conf',
+                     ALSA_CARD=duplex_card, BYPASSER_GAIN=str(gain))
+            players.append(subprocess.Popen(['/usr/bin/ffmpeg','-nostdin','-loglevel','error','-re',
+                                            '-f','lavfi','-i','anullsrc=r=48000:cl=stereo',
+                                            '-t','6','-f','alsa','default'],
+                                           stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,env=env))
+            files.append(gain.open('rb'))
+        deadline=time.monotonic()+15
+        while time.monotonic()<deadline:
+            locked=[]
+            for file in files:
+                try:
+                    fcntl.flock(file,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                    fcntl.flock(file,fcntl.LOCK_UN)
+                    locked.append(False)
+                except BlockingIOError:
+                    locked.append(True)
+            if all(locked) and all(p.poll() is None for p in players):
+                break
+            if any(p.poll() is not None for p in players):
+                raise SystemExit('One mixer stream ended before overlap')
+            time.sleep(.05)
+        else:
+            raise SystemExit('Two mixer streams not observed together')
+        for player in players:
+            _,error=player.communicate(timeout=20)
+            if player.returncode:
+                raise SystemExit('Concurrent mixer playback failed: '+error.decode(errors='replace'))
+    finally:
+        for player in players:
+            if player.poll() is None:
+                player.kill()
+                player.communicate()
+        for file in files:
+            file.close()
+print('BYPASSER_EMULATED_MIXER_CONCURRENT_OK',flush=True)
+
 # Inspect actual guest PCI/USB sysfs as the unprivileged desktop user. This
 # verifies observation only, not functioning hardware or successful binding.
 rows=tools.manager.report('Drivers',Path('/'),Path('/tmp'))
