@@ -249,7 +249,7 @@ def title_matches(frame, title):
         left = (w-(660 if w>=700 else 456))//2 + 20
         top = (h-374)//2 + (66 if title=='GitHub updates' else 62 if title in ('Desktop backups','Profile recovery') else 59)
         region = 360 if title in ('Desktop backups','System versions','Profile recovery') else 275
-    if title in ('Task Manager','Resource Monitor','Event Viewer','Device Manager','Device properties','Troubleshooting','Services Manager','Service details'):
+    if title in ('Task Manager','Resource Monitor','Event Viewer','Device Manager','Device properties','Troubleshooting','Services Manager','Service details','Run once'):
         left=(w-(660 if w>=700 else 456))//2+20
         top=(h-374)//2+60
     if title in ('Resource Monitor','Event Viewer','Device Manager','Services Manager') and w>=700 and h>=480:
@@ -519,8 +519,17 @@ def main():
                     send(vm,'ctrl','spc')
                     type_line(vm,'services manager')
                     panel(vm,'Services Manager',45)
+                    # Run the first cooperating session job, then confirm its
+                    # historical return appears in the real graphical details.
+                    send(vm,'g')
+                    panel(vm,'Run once')
+                    send(vm,'s')
+                    note_visible(vm,OUT/'service-completed.ppm','completed')
+                    send(vm,'esc')
+                    panel(vm,'Services Manager')
                     send(vm,'d')
                     panel(vm,'Service details')
+                    note_visible(vm,OUT/'service-last-return.ppm','returned')
                     send(vm,'shift','dot')
                     panel(vm,'Service details')
                     send(vm,'esc')
