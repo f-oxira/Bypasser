@@ -30,15 +30,18 @@ if play.returncode:
     raise SystemExit('Emulated ALSA playback failed: '+play.stderr.decode(errors='replace'))
 print('BYPASSER_EMULATED_USB_PLAYBACK_OK',flush=True)
 
-# Exercise the emulated capture endpoint while playback is active as well.
-# Both endpoints and QEMU's null backend are virtual: captured silence does
-# not establish microphone quality, audibility, Bluetooth or physical support.
+# QEMU usb-audio is output-only. Exercise a separate emulated HDA duplex
+# codec instead; its null backend is not a physical microphone or speaker.
+hda=re.search(r'^\s*(\d+) \[[^]]+\]:[^\n]*HDA',cards,re.MULTILINE|re.IGNORECASE)
+if not hda:
+    raise SystemExit('Emulated HDA card not enumerated: '+cards)
+duplex_card=hda.group(1)
 with tempfile.TemporaryDirectory() as tmp:
     raw=Path(tmp)/'capture.raw'
     with raw.open('wb') as output:
         capture=subprocess.Popen(['/usr/bin/ffmpeg','-nostdin','-loglevel','error',
                                   '-f','alsa','-ar','48000','-ac','2',
-                                  '-i','hw:'+card+',0','-t','3','-f','s16le','pipe:1'],
+                                  '-i','hw:'+duplex_card+',0','-t','3','-f','s16le','pipe:1'],
                                  stdout=output,stderr=subprocess.PIPE)
         try:
             # Wait for actual capture bytes, not merely process creation.
@@ -47,9 +50,12 @@ with tempfile.TemporaryDirectory() as tmp:
             while raw.stat().st_size==0 and capture.poll() is None and time.monotonic()<deadline:
                 time.sleep(.05)
             if not raw.stat().st_size or capture.poll() is not None:
-                raise SystemExit('Emulated capture failed to start')
+                if capture.poll() is None:
+                    capture.kill()
+                _,error=capture.communicate()
+                raise SystemExit('Emulated capture failed to start: '+error.decode(errors='replace'))
             duplex=subprocess.run(['/usr/bin/ffmpeg','-nostdin','-loglevel','error','-f','s16le',
-                                   '-ar','48000','-ac','2','-i','pipe:0','-f','alsa','hw:'+card+',0'],
+                                   '-ar','48000','-ac','2','-i','pipe:0','-f','alsa','hw:'+duplex_card+',0'],
                                   input=bytes(48000*2*2//2),capture_output=True,timeout=30)
             if duplex.returncode or capture.poll() is not None:
                 raise SystemExit('Emulated duplex streams did not overlap: '+duplex.stderr.decode(errors='replace'))
@@ -60,7 +66,7 @@ with tempfile.TemporaryDirectory() as tmp:
             if capture.poll() is None:
                 capture.kill()
                 capture.communicate()
-print('BYPASSER_EMULATED_USB_DUPLEX_OK',flush=True)
+print('BYPASSER_EMULATED_HDA_DUPLEX_OK',flush=True)
 
 # Inspect actual guest PCI/USB sysfs as the unprivileged desktop user. This
 # verifies observation only, not functioning hardware or successful binding.
