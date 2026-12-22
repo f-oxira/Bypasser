@@ -37,3 +37,12 @@ The isolated probe reproduced the desktop's audio-device group permissions; it
 did not test audible output, microphones, headsets, simultaneous streams or
 physical hardware. USB interface authorization was tested separately in the
 same guest. This evidence is not a physical compatibility requirement.
+
+A separate networkless probe (Actions run 51056667909, using the development
+ISO from run 50877225361 and current test code) captured audio and played a
+silent stream concurrently through an emulated QEMU HDA duplex codec. The
+probe waited for capture data and checked that capture remained active during
+playback; QEMU used a null audio backend. QEMU's USB audio device in this test
+is output-only, so this was **not** a USB microphone or headset capture test.
+It does not establish audible playback, recording quality, Bluetooth support,
+physical device compatibility or the Mixer's stream-selection behaviour.
