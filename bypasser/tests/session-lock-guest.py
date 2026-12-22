@@ -68,6 +68,50 @@ with tempfile.TemporaryDirectory() as tmp:
                 capture.communicate()
 print('BYPASSER_EMULATED_HDA_DUPLEX_OK',flush=True)
 
+# Use the shipped per-app ALSA effect, not a direct hardware PCM, and observe
+# the same advisory lock used by the mixer to identify an open stream. A null
+# backend checks the data path, not audible volume or graphical app behaviour.
+import fcntl
+with tempfile.TemporaryDirectory() as tmp:
+    gain=Path(tmp)/'app-gain'
+    gain.write_bytes(bytes([60]))
+    env=dict(os.environ, ALSA_CONFIG_PATH='/usr/share/bypasser/volume.conf',
+             ALSA_CARD=duplex_card, BYPASSER_GAIN=str(gain))
+    player=subprocess.Popen(['/usr/bin/ffmpeg','-nostdin','-loglevel','error','-re',
+                             '-f','lavfi','-i','anullsrc=r=48000:cl=stereo',
+                             '-t','3','-f','alsa','default'],
+                            stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,env=env)
+    try:
+        with gain.open('r+b',buffering=0) as file:
+            deadline=time.monotonic()+15
+            active=False
+            while player.poll() is None and time.monotonic()<deadline:
+                try:
+                    fcntl.flock(file,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                    fcntl.flock(file,fcntl.LOCK_UN)
+                except BlockingIOError:
+                    active=True
+                    break
+                time.sleep(.05)
+            if not active:
+                if player.poll() is None: player.kill()
+                _,error=player.communicate()
+                raise SystemExit('Mixer stream not observed: '+error.decode(errors='replace'))
+            file.write(bytes([20]))
+            _,error=player.communicate(timeout=20)
+            if player.returncode:
+                raise SystemExit('Mixer playback failed: '+error.decode(errors='replace'))
+            try:
+                fcntl.flock(file,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise SystemExit('Mixer stream lock remained after playback')
+            fcntl.flock(file,fcntl.LOCK_UN)
+    finally:
+        if player.poll() is None:
+            player.kill()
+            player.communicate()
+print('BYPASSER_EMULATED_MIXER_STREAM_OK',flush=True)
+
 # Inspect actual guest PCI/USB sysfs as the unprivileged desktop user. This
 # verifies observation only, not functioning hardware or successful binding.
 rows=tools.manager.report('Drivers',Path('/'),Path('/tmp'))

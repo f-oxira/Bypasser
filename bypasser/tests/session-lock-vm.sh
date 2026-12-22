@@ -42,7 +42,7 @@ START
 timeout 420 qemu-system-x86_64 -m 2048 -cpu max -display none -serial file:console -nic none -no-reboot \
     -device qemu-xhci -device usb-tablet -audiodev driver=none,id=audio0 -device usb-audio,audiodev=audio0 -device intel-hda -device hda-duplex,audiodev=audio0 -cdrom "$iso" -kernel linux -initrd ram.gz -append 'quiet console=ttyS0' || :
 tail -c 3000 console
-if ! grep -q BYPASSER_SESSION_LOCK_OK console || ! grep -q BYPASSER_TASK_LIVE_OK console || ! grep -q BYPASSER_VIDEO_GUARD_OK console || ! grep -q BYPASSER_DRIVER_REPORT_OK console || ! grep -q BYPASSER_RECOVERY_CLI_OK console || ! grep -q BYPASSER_AUDIO_INTERFACE_OK console || ! grep -q BYPASSER_EMULATED_USB_PLAYBACK_OK console || ! grep -q BYPASSER_EMULATED_HDA_DUPLEX_OK console; then
+if ! grep -q BYPASSER_SESSION_LOCK_OK console || ! grep -q BYPASSER_TASK_LIVE_OK console || ! grep -q BYPASSER_VIDEO_GUARD_OK console || ! grep -q BYPASSER_DRIVER_REPORT_OK console || ! grep -q BYPASSER_RECOVERY_CLI_OK console || ! grep -q BYPASSER_AUDIO_INTERFACE_OK console || ! grep -q BYPASSER_EMULATED_USB_PLAYBACK_OK console || ! grep -q BYPASSER_EMULATED_HDA_DUPLEX_OK console || ! grep -q BYPASSER_EMULATED_MIXER_STREAM_OK console; then
     # Surface guest diagnostics as check annotations for remote CI debugging.
     tail -n 30 console | tr -cd '\11\12\15\40-\176' | while IFS= read -r line; do
         printf '::error::VM probe: %s\n' "${line//%/percent}"
