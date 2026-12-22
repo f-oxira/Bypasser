@@ -256,9 +256,12 @@ with tempfile.TemporaryDirectory() as tmp:
     flags=policy(home,'discord')
     assert not flags['microphone'] and not flags['camera']
     (home/'snd').mkdir()
-    for name in ('video0','video1bad','snd/pcmC0D0c','snd/pcmC0D0p','snd/controlC0'):
+    for name in ('video0','video1bad','snd/pcmC0D0c','snd/pcmC0D0p','snd/controlC0','snd/timer'):
         (home/name).touch()
     with patch.object(Path,'is_char_device',return_value=True):
+        assert '/dev/snd/timer' in devices(flags,home)
+        assert '/dev/snd/timer' not in devices(dict(flags,playback=False,microphone=False),home)
+        assert '/dev/snd/timer' in devices(dict(flags,playback=False,microphone=True),home)
         assert '/dev/video0' not in devices(flags,home)
         assert '/dev/snd/pcmC0D0c' not in devices(flags,home)
         flags=policy(home,'discord','microphone',True)

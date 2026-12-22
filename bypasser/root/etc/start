@@ -41,7 +41,7 @@ else
     echo 'Firewall failed: managed networking disabled.' >&2
 fi
 ip link set lo up
-for dev in /dev/fb0 /sys/class/backlight/*/brightness /dev/input/mice /dev/video[0-9]* /dev/dri/renderD[0-9]* /dev/snd/controlC* /dev/snd/pcm*p /dev/snd/pcm*c; do
+for dev in /dev/fb0 /sys/class/backlight/*/brightness /dev/input/mice /dev/video[0-9]* /dev/dri/renderD[0-9]* /dev/snd/controlC* /dev/snd/pcm*p /dev/snd/pcm*c /dev/snd/timer; do
     [ -e "$dev" ] || continue
     chgrp desktop "$dev" && chmod 660 "$dev"
 done

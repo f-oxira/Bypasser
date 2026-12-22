@@ -33,7 +33,7 @@ export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 /bin/busybox chmod 1777 /tmp
 /session-test/video-guard-probe || echo 'Guest USB audio/video guard checks failed'
 # Match the normal /etc/start desktop-group permissions without starting services.
-for dev in /dev/snd/controlC* /dev/snd/pcm*p /dev/snd/pcm*c; do
+for dev in /dev/snd/controlC* /dev/snd/pcm*p /dev/snd/pcm*c /dev/snd/timer; do
     [ -e "$dev" ] || continue
     /bin/busybox chgrp 1000 "$dev" && /bin/busybox chmod 660 "$dev"
 done
