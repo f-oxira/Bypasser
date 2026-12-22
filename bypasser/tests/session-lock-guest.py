@@ -158,6 +158,25 @@ with tempfile.TemporaryDirectory() as tmp:
             file.close()
 print('BYPASSER_EMULATED_MIXER_CONCURRENT_OK',flush=True)
 
+# Run the same effect through the real per-app device sandbox. This checks one
+# sandbox only; isolated IPC namespaces may prevent simultaneous app playback.
+import permissions
+with tempfile.TemporaryDirectory() as tmp:
+    home=Path(tmp)
+    old_card=os.environ.get('ALSA_CARD')
+    os.environ['ALSA_CARD']=duplex_card
+    try:
+        command=permissions.sandbox(home,'notion',
+                  ['/usr/bin/ffmpeg','-nostdin','-loglevel','error','-f','lavfi',
+                   '-i','anullsrc=r=48000:cl=stereo','-t','1','-f','alsa','default'],None)
+        sandboxed=subprocess.run(command,capture_output=True,timeout=30)
+    finally:
+        if old_card is None: os.environ.pop('ALSA_CARD',None)
+        else: os.environ['ALSA_CARD']=old_card
+    if sandboxed.returncode:
+        raise SystemExit('Sandboxed mixer playback failed: '+sandboxed.stderr.decode(errors='replace'))
+print('BYPASSER_EMULATED_SANDBOX_AUDIO_OK',flush=True)
+
 # Inspect actual guest PCI/USB sysfs as the unprivileged desktop user. This
 # verifies observation only, not functioning hardware or successful binding.
 rows=tools.manager.report('Drivers',Path('/'),Path('/tmp'))
