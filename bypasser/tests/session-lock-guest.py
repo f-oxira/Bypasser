@@ -30,6 +30,38 @@ if play.returncode:
     raise SystemExit('Emulated ALSA playback failed: '+play.stderr.decode(errors='replace'))
 print('BYPASSER_EMULATED_USB_PLAYBACK_OK',flush=True)
 
+# Exercise the emulated capture endpoint while playback is active as well.
+# Both endpoints and QEMU's null backend are virtual: captured silence does
+# not establish microphone quality, audibility, Bluetooth or physical support.
+with tempfile.TemporaryDirectory() as tmp:
+    raw=Path(tmp)/'capture.raw'
+    with raw.open('wb') as output:
+        capture=subprocess.Popen(['/usr/bin/ffmpeg','-nostdin','-loglevel','error',
+                                  '-f','alsa','-ar','48000','-ac','2',
+                                  '-i','hw:'+card+',0','-t','3','-f','s16le','pipe:1'],
+                                 stdout=output,stderr=subprocess.PIPE)
+        try:
+            # Wait for actual capture bytes, not merely process creation.
+            import time
+            deadline=time.monotonic()+15
+            while raw.stat().st_size==0 and capture.poll() is None and time.monotonic()<deadline:
+                time.sleep(.05)
+            if not raw.stat().st_size or capture.poll() is not None:
+                raise SystemExit('Emulated capture failed to start')
+            duplex=subprocess.run(['/usr/bin/ffmpeg','-nostdin','-loglevel','error','-f','s16le',
+                                   '-ar','48000','-ac','2','-i','pipe:0','-f','alsa','hw:'+card+',0'],
+                                  input=bytes(48000*2*2//2),capture_output=True,timeout=30)
+            if duplex.returncode or capture.poll() is not None:
+                raise SystemExit('Emulated duplex streams did not overlap: '+duplex.stderr.decode(errors='replace'))
+            _,error=capture.communicate(timeout=20)
+            if capture.returncode or raw.stat().st_size<48000*2*2:
+                raise SystemExit('Emulated capture failed: '+error.decode(errors='replace'))
+        finally:
+            if capture.poll() is None:
+                capture.kill()
+                capture.communicate()
+print('BYPASSER_EMULATED_USB_DUPLEX_OK',flush=True)
+
 # Inspect actual guest PCI/USB sysfs as the unprivileged desktop user. This
 # verifies observation only, not functioning hardware or successful binding.
 rows=tools.manager.report('Drivers',Path('/'),Path('/tmp'))
