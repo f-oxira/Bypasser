@@ -529,21 +529,20 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
     (tools.BASE/'pause1').touch()
     with patch.object(tools,'prompt',return_value='') as display:
         tools.service_details(1)
-    assert display.call_args.args[1]==['Downloads scans','Schedule: 60 min',
-        'Mode: Auto paused / session only','Requires Shield and definitions.',
-        'Job lock: Not observed / snapshot']
+    assert display.call_args.args[1]==['Downloads scans','Schedule: 60 min / Auto paused',
+        'Requires Shield and definitions.','Job lock: Not observed / snapshot','Last: Unknown']
     (tools.BASE/'pause1').unlink()
     with patch.object(tools,'prompt',return_value='') as display:
         tools.service_details(1)
-    assert 'Mode: Automatic / session only' in display.call_args.args[1]
+    assert 'Schedule: 60 min / Automatic' in display.call_args.args[1]
     (tools.BASE/'interval1').write_text('invalid')
     with patch.object(tools,'prompt',return_value='') as display:
         tools.service_details(1)
-    assert 'Mode: Manual only / session only' in display.call_args.args[1]
+    assert 'Schedule: Off / Manual only' in display.call_args.args[1]
     (tools.BASE/'pause1').touch()
     with patch.object(tools,'prompt',return_value='') as display:
         tools.service_details(1)
-    assert 'Mode: Manual / auto paused / session only' in display.call_args.args[1]
+    assert 'Schedule: Off / Manual / auto paused' in display.call_args.args[1]
     with patch.object(tools,'prompt',side_effect=['>','r','<','']) as display:
         tools.service_details(1)
     assert [call.args[1][0] for call in display.call_args_list]==[
@@ -646,6 +645,50 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
     except OSError:
         pass
 print('Per-session job overlap, retry and lock safety passed.')
+
+# Last return is a bounded historical observation, not a success or health
+# claim; an overlapping attempt must not replace the currently running result.
+with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
+    assert tools.last_job_return(0)=='Unknown' and tools.last_job_return(3)=='Unknown'
+    with patch.object(tools.time,'strftime',return_value='2026-01-02 03:04'), \
+         patch.object(tools,'_run_scheduled',return_value='Not scanned'):
+        assert tools.scheduled(0)=='Not scanned'
+    assert tools.last_job_return(0)=='Returned 2026-01-02 03:04 UTC'
+    assert (tools.BASE/'job-0.last').stat().st_mode & 0o777==0o600
+    with patch.object(tools.time,'strftime',return_value='2026-01-03 04:05'), \
+         patch.object(tools,'_run_scheduled',side_effect=OSError('fixture')):
+        try:
+            tools.scheduled(0)
+            raise AssertionError('job error was swallowed')
+        except OSError:
+            pass
+    assert tools.last_job_return(0)=='Error 2026-01-03 04:05 UTC'
+    def overlap(index):
+        assert tools.scheduled(index)=='Already running.'
+        assert tools.last_job_return(index)=='Error 2026-01-03 04:05 UTC'
+        return 'returned'
+    with patch.object(tools,'_run_scheduled',side_effect=overlap), \
+         patch.object(tools.time,'strftime',return_value='2026-01-04 05:06'):
+        assert tools.scheduled(0)=='returned'
+    assert tools.last_job_return(0)=='Returned 2026-01-04 05:06 UTC'
+    with patch.object(tools,'_run_scheduled',return_value='still runs'), \
+         patch.object(tools.os,'replace',side_effect=OSError('disk full')):
+        assert tools.scheduled(0)=='still runs'
+    assert tools.last_job_return(0)=='Returned 2026-01-04 05:06 UTC'
+    assert not list(tools.BASE.glob('.job-result-*'))
+    record=tools.BASE/'job-0.last'
+    record.write_text('returned 2026-99-50 55:99')
+    assert tools.last_job_return(0)=='Unknown'
+    record.write_text('returned '+('x'*100))
+    assert tools.last_job_return(0)=='Unknown'
+    record.unlink()
+    record.symlink_to(tools.BASE/'job-0.lock')
+    assert tools.last_job_return(0)=='Unknown'
+    with patch.object(tools,'prompt',return_value='') as display:
+        tools.service_details(0)
+    assert 'Last: Unknown' in display.call_args.args[1]
+    assert all(len(row)<=42 for row in display.call_args.args[1])
+print('Service last-return records are bounded, private and best effort.')
 
 # Exercise scheduler decisions without sleeping, launching real jobs or touching
 # a real user profile. Paused jobs resume on the next poll; interval edits reset

@@ -67,6 +67,47 @@ def toggle(path):
         path.touch(mode=0o600,exist_ok=False)
 
 
+def record_job_return(index, result):
+    """Best-effort, bounded history of the last return, never a health claim."""
+    if result not in ('returned','error'):
+        raise ValueError('Invalid job result')
+    name=None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w',dir=BASE,prefix='.job-result-',delete=False) as out:
+            name=out.name
+            out.write(result+' '+time.strftime('%Y-%m-%d %H:%M',time.gmtime())+'\n')
+        os.replace(name,BASE/f'job-{index}.last')
+    except OSError:
+        if name:
+            try:
+                os.unlink(name)
+            except OSError:
+                pass
+
+
+def last_job_return(index):
+    """Read only a small regular result file; a missing record proves nothing."""
+    if not isinstance(index,int) or not 0<=index<len(JOBS):
+        return 'Unknown'
+    fd=None
+    try:
+        fd=os.open(BASE/f'job-{index}.last',os.O_RDONLY|os.O_NONBLOCK|os.O_NOFOLLOW|os.O_CLOEXEC)
+        info=os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or not 0<info.st_size<=80:
+            return 'Unknown'
+        text=os.read(fd,81).decode('ascii').strip()
+        match=re.fullmatch(r'(returned|error) ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2})',text)
+        if not match:
+            return 'Unknown'
+        time.strptime(match[2],'%Y-%m-%d %H:%M')
+        return ('Returned' if match[1]=='returned' else 'Error')+' '+match[2]+' UTC'
+    except (OSError,UnicodeError,ValueError):
+        return 'Unknown'
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
 def scheduled(index):
     """Prevent overlapping manual and automatic runs of the same session job.
 
@@ -84,7 +125,13 @@ def scheduled(index):
             fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:
             return 'Already running.'
-        return _run_scheduled(index)
+        try:
+            result=_run_scheduled(index)
+        except Exception:
+            record_job_return(index,'error')
+            raise
+        record_job_return(index,'returned')
+        return result
     finally:
         os.close(fd)
 
@@ -697,10 +744,10 @@ def service_details(index):
         schedule=(interval+' min' if valid_interval(interval) else 'Off')
         mode=('Auto paused' if valid_interval(interval) else 'Manual / auto paused') if paused else ('Automatic' if valid_interval(interval) else 'Manual only')
         key=prompt('Service details',[JOBS[index],
-               'Schedule: '+schedule,
-               'Mode: '+mode+' / session only',
+               'Schedule: '+schedule+' / '+mode,
                requires[index],
-               'Job lock: '+job_lock_snapshot(index)+' / snapshot'])
+               'Job lock: '+job_lock_snapshot(index)+' / snapshot',
+               'Last: '+last_job_return(index)])
         if not key:
             return index
         if key in ('<','>'):
