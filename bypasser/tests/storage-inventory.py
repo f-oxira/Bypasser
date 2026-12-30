@@ -64,3 +64,20 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'vda1' in joined and 'start 2048' in joined
     assert 'end '+str(2048+15*1024**3//512-1) in joined
 print('Storage report partition geometry integration passed.')
+
+
+# Parse only the explicitly supported util-linux blkid export fields.
+assert manager.parse_blkid_export('PTTYPE=gpt\\n') == {'PTTYPE':'gpt'}
+assert manager.parse_blkid_export('TYPE=ext4\\nUSAGE=filesystem\\n') == {
+    'TYPE':'ext4','USAGE':'filesystem'}
+for output in ('TYPE=ext4\\nTYPE=xfs\\n', 'LABEL=private\\n',
+               'TYPE=bad value\\n', 'not-export-data', 'TYPE=ext4\\n' + 'X'*4096):
+    assert manager.parse_blkid_export(output) is None
+# A synthetic sysfs entry without a matching real block node is never probed.
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    (root/'sys/block/vda').mkdir(parents=True)
+    (root/'sys/block/vda/dev').write_text('254:0')
+    assert manager.probe_block_metadata('vda',root) is None
+    assert manager.probe_block_metadata('../vda',root) is None
+print('Read-only block metadata parser checks passed.')

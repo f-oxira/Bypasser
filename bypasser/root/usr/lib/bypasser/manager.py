@@ -360,6 +360,53 @@ def partition_extent(part):
     return {'number':int(number),'start':start,'size':size,'end':start+size-1}
 
 
+
+def parse_blkid_export(output):
+    """Accept only a small, bounded subset of util-linux blkid export data."""
+    if not isinstance(output, str) or len(output) > 4096:
+        return None
+    fields = {}
+    for line in output.splitlines():
+        if not line or '=' not in line:
+            return None
+        key, value = line.split('=', 1)
+        if key not in ('TYPE', 'USAGE', 'PTTYPE') or key in fields:
+            return None
+        if not re.fullmatch(r'[A-Za-z0-9_.+-]{1,32}', value):
+            return None
+        fields[key] = value
+    return fields or None
+
+
+def probe_block_metadata(name, root=Path('/'), executable=Path('/usr/sbin/blkid')):
+    """Read signatures only after matching a /dev block node to sysfs identity.
+
+    A probe is advisory metadata, not proof that a disk is safe to modify.
+    """
+    if not re.fullmatch(r'[a-zA-Z0-9]+', name):
+        return None
+    sysfs = root/'sys/block'/name
+    number = read(sysfs/'dev')
+    if not re.fullmatch(r'[0-9]+:[0-9]+', number):
+        return None
+    try:
+        node = root/'dev'/name
+        info = node.stat()
+        if not stat.S_ISBLK(info.st_mode):
+            return None
+        if f'{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}' != number:
+            return None
+        result = subprocess.run(
+            [str(executable), '-p', '-o', 'export', '--', str(node)],
+            check=False, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, timeout=3)
+        if result.returncode != 0:
+            return None
+        return parse_blkid_export(result.stdout)
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        return None
+
+
 def block_observations(part, mounts, swaps=None):
     """Report observed flags, not whether a block device is safe to change."""
     number=read(part/'dev')
@@ -400,6 +447,9 @@ def report(page, root=Path('/'), home=None):
                 if read(disk/'removable') == '1':
                     flags.append('removable')
                 rows.append(f'{disk.name}   /   {int(sectors)/2**21:.1f} GiB ' + ', '.join(flags))
+                metadata = probe_block_metadata(disk.name, root)
+                if metadata:
+                    rows.append('  Partition table: ' + metadata.get('PTTYPE', 'Unknown'))
                 rows.extend(block_observations(disk,mounts,swaps))
                 for marker in sorted(disk.glob('*/partition')):
                     part=marker.parent
@@ -415,6 +465,9 @@ def report(page, root=Path('/'), home=None):
                         f"  {part.name}   {extent['size']/2048:.0f} MiB"
                         f" / start {extent['start']} / end {extent['end']}{suffix}")
                     rows.extend(block_observations(part,mounts,swaps))
+                    part_metadata = probe_block_metadata(part.name, root)
+                    if part_metadata:
+                        rows.append('  Filesystem: ' + part_metadata.get('TYPE', 'Unknown'))
         return rows
     if page == 'Drivers':
         rows = ['Kernel   /   ' + platform.release()[:26]]

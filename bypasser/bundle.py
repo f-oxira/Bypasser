@@ -17,7 +17,7 @@ shutil.copy2(shutil.which('ip'), route)
 files.extend([Path('/usr/bin/wg'), Path('/usr/bin/xtigervncviewer'), route])
 files.extend(Path('/usr/lib/x86_64-linux-gnu').glob('libfltk_images.so.*'))
 files.extend([Path('/usr/bin/xorriso'), Path('/usr/bin/unsquashfs')])
-files.extend(Path('/usr/sbin') / tool for tool in ('sgdisk','mkfs.fat','mke2fs'))
+files.extend(Path('/usr/sbin') / tool for tool in ('sgdisk','mkfs.fat','mke2fs','blkid'))
 files.extend(Path("/usr/bin") / app for app in ("bluetoothctl", "dbus-daemon", "dbus-uuidgen", "dbus-send"))
 # Host FFmpeg provides MP4/AAC encoding, and VLC can use available VA-API drivers.
 files.extend([Path("/usr/bin/clamscan"),Path("/usr/bin/freshclam")])
