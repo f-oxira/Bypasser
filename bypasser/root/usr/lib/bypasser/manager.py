@@ -1,10 +1,16 @@
-"""Read-only system inventory. No device identifiers, usernames or network names."""
+"""Read-only inventory. Exported snapshots omit device IDs and network names.
+
+The separate local device-properties view includes bus addresses and generic
+vendor/product IDs, but never serial numbers or network addresses.
+"""
 from pathlib import Path
 import os
 import json
 import platform
 import resource
+import re
 import shutil
+import stat
 import subprocess
 import sys
 
@@ -14,7 +20,7 @@ PAGES = ('Storage', 'Drivers', 'Security', 'Updates')
 def read(path):
     try:
         return path.read_text().strip()
-    except OSError:
+    except (OSError, UnicodeError):
         return ''
 
 
@@ -74,6 +80,25 @@ def hardware(root):
     return rows
 
 
+def driver_binding(node):
+    """Return (state, name); missing, broken and unreadable are distinct."""
+    link=node/'driver'
+    try:
+        mode=link.lstat().st_mode
+    except FileNotFoundError:
+        return ('unbound','') if node.exists() else ('unknown','')
+    except OSError:
+        return 'unknown',''
+    if not stat.S_ISLNK(mode):
+        return 'unknown',''
+    try:
+        name=link.resolve(strict=True).name
+        name=''.join(c if c.isascii() and (c.isalnum() or c in '_-.') else '?' for c in name)[:30]
+        return ('bound',name) if name else ('unknown','')
+    except (OSError,RuntimeError):
+        return 'unknown',''
+
+
 def diagnostics(root=Path('/')):
     """Read only fixed kernel attributes. Never export device or network names."""
     classes = root/'sys/class'
@@ -100,20 +125,125 @@ def diagnostics(root=Path('/')):
         ('usb','bInterfaceClass',{'01':'audio','03':'input','08':'storage','0e':'video','e0':'wireless'})]:
         devices = root/'sys/bus'/bus/'devices'
         counts = {}
+        uncertain = {}
         scanned = 0
         for node in devices.glob('*'):
-            code = read(node/field).lower().removeprefix('0x')[:2]
+            raw = read(node/field).lower().removeprefix('0x')
+            if not re.fullmatch(r'[0-9a-f]{6}' if bus=='pci' else r'[0-9a-f]{2}', raw):
+                continue
+            code = raw[:2]
             if code not in groups:
                 continue
             scanned += 1
-            if not (node/'driver').is_symlink():
-                group = groups[code]
+            state, _ = driver_binding(node)
+            group = groups[code]
+            if state == 'unbound':
                 counts[group] = counts.get(group,0)+1
+            elif state == 'unknown':
+                uncertain[group] = uncertain.get(group,0)+1
         label = bus.upper()
         checks[label+' endpoints'] = str(scanned) if devices.is_dir() else 'Unknown'
         for group, count in sorted(counts.items()):
             checks[label+' '+group] = f'{count} unbound; review'
+        for group, count in sorted(uncertain.items()):
+            checks[label+' '+group+' unknown'] = f'{count} binding(s); refresh'
     return checks
+
+
+
+def device_inventory(root=Path('/')):
+    """Individual PCI devices and USB interfaces; no serials or network addresses.
+
+    This is a snapshot, not a health check. USB device parents are intentionally
+    omitted because drivers normally bind to interfaces instead.
+    """
+    import re
+    entries = []
+    fields = (('pci', r'[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]', 'class'),
+              ('usb', r'[0-9]+-[0-9]+(?:\.[0-9]+)*:[0-9]+\.[0-9]+', 'bInterfaceClass'))
+    for bus, pattern, class_field in fields:
+        for node in sorted((root/'sys/bus'/bus/'devices').glob('*')):
+            if not re.fullmatch(pattern, node.name):
+                continue
+            # Remember the interface backing this row, not only its reusable
+            # bus address. This remains a snapshot, not a physical identity.
+            try:
+                info = node.stat()
+                identity = (info.st_dev, info.st_ino)
+            except OSError:
+                continue
+            code = read(node/class_field).lower()
+            # PCI class includes base, subclass and programming-interface bytes;
+            # USB interface class is exactly one byte. Reject partial reads.
+            if not re.fullmatch(r'(?:0x)?[0-9a-f]{6}' if bus=='pci' else r'(?:0x)?[0-9a-f]{2}', code):
+                continue
+            # The row may vanish while it is read; never present a broken
+            # binding link as a confirmed driver or a confirmed absence.
+            if not node.exists():
+                continue
+            state, binding = driver_binding(node)
+            ids = []
+            try:
+                parent = node if bus == 'pci' else node.resolve(strict=True).parent
+                for field in (('vendor','device') if bus=='pci' else ('idVendor','idProduct')):
+                    value = read(parent/field).lower().removeprefix('0x')
+                    ids.append(value if re.fullmatch(r'[0-9a-f]{4}', value) else '????')
+            except (OSError, RuntimeError):
+                # A USB interface can vanish as it is being enumerated.
+                continue
+            try:
+                info = node.stat()
+                if (info.st_dev, info.st_ino) != identity:
+                    continue
+            except OSError:
+                continue
+            row = {'bus': bus.upper(), 'address': node.name, 'class': code,
+                   'driver': binding, 'binding': state, 'ids': ':'.join(ids)}
+            if bus == 'usb':
+                row['_identity'] = identity  # internal only; never exported
+            entries.append(row)
+    return entries
+
+
+
+def device_class(device):
+    """Return a broad class hint; subclasses and device models may vary."""
+    code = device.get('class', '').removeprefix('0x')
+    bus = device.get('bus')
+    group = code[:2] if bus == 'PCI' and len(code) == 6 else code
+    labels = {('PCI','01'):'Storage', ('PCI','02'):'Network',
+              ('PCI','03'):'Display', ('PCI','04'):'Multimedia',
+              ('PCI','0c'):'Serial bus', ('USB','01'):'Audio',
+              ('USB','03'):'HID', ('USB','08'):'Storage',
+              ('USB','0e'):'Video', ('USB','e0'):'Wireless'}
+    return labels.get((bus,group),'Other / unknown')
+
+
+def device_advice(device):
+    """Suggestions, not a diagnosis; an unbound endpoint may be intentional."""
+    code = device.get('class', '').removeprefix('0x')
+    # PCI class is the first byte of a six-digit code; USB interfaces expose
+    # their one-byte class directly. A class is a hint, not identification.
+    group = code[:2] if device.get('bus') == 'PCI' and len(code) == 6 else code
+    advice = {
+        ('PCI', '01'): 'Check storage connection and disk health.',
+        ('PCI', '02'): 'Check network settings and radio power.',
+        ('PCI', '03'): 'Check display connection and resolution.',
+        ('PCI', '04'): 'Check media settings and device access.',
+        ('USB', '01'): 'Check sound settings and input access.',
+        ('USB', '03'): 'Check input settings and connections.',
+        ('USB', '08'): 'Safely reconnect removable storage.',
+        ('USB', '0e'): 'Check camera permissions and connection.',
+        ('USB', 'e0'): 'Check network settings and radio power.',
+    }.get((device.get('bus'), group), 'Check device power and connections.')
+    if device.get('binding') == 'unknown':
+        return ['Driver binding could not be read.', 'Refresh or reconnect the device.',
+                'Check compatibility and kernel updates.', advice]
+    if not device['driver']:
+        return ['No driver binding is visible.', 'Some devices are intentionally unbound.',
+                'Check compatibility and kernel updates.', advice]
+    return ['A driver is bound; function is not tested.', advice,
+            'Review permissions and app settings.', 'Use hardware reports for more detail.']
 
 
 def snapshot(root=Path('/')):
@@ -132,13 +262,95 @@ def save_snapshot(data, home):
     return Path(out.name)
 
 
+
+def mount_devices(root):
+    """Snapshot mounted device numbers, without exporting mount paths.
+
+    None means the table could not be trusted. This view is limited to the
+    current mount namespace and is never an authorization to modify a disk.
+    """
+    try:
+        lines=(root/'proc/self/mountinfo').read_text().splitlines()
+        if not lines:
+            return None
+        devices=set()
+        for line in lines:
+            fields=line.split()
+            separator=fields.index('-')
+            if (separator<6 or len(fields)!=separator+4
+                    or not re.fullmatch(r'[0-9]+',fields[0])
+                    or not re.fullmatch(r'[0-9]+',fields[1])
+                    or not re.fullmatch(r'[0-9]+:[0-9]+',fields[2])
+                    or not fields[3].startswith('/') or not fields[4].startswith('/')):
+                return None
+            devices.add(fields[2])
+        return devices
+    except (OSError,UnicodeError,ValueError,IndexError):
+        return None
+
+
+def swap_devices(root):
+    """Snapshot directly referenced swap devices/files, never their paths.
+
+    Unreadable entries make the whole result unknown. A mapped swap device
+    does not identify its underlying disks. This is not a safety check.
+    """
+    try:
+        lines=(root/'proc/swaps').read_text().splitlines()
+        if not lines or lines[0].split()!=['Filename','Type','Size','Used','Priority']:
+            return None
+        devices=set()
+        for line in lines[1:]:
+            fields=line.split()
+            if (len(fields)!=5 or fields[1] not in ('partition','file') or
+                    not fields[2].isascii() or not fields[2].isdecimal() or
+                    not fields[3].isascii() or not fields[3].isdecimal() or
+                    not re.fullmatch(r'-?[0-9]+',fields[4])):
+                return None
+            name=re.sub(r'\\([0-7]{3})',lambda m:chr(int(m.group(1),8)),fields[0])
+            path=Path(name)
+            if not path.is_absolute() or '..' in path.parts or '\0' in name:
+                return None
+            info=(root/name.lstrip('/')).stat()
+            if fields[1]=='partition' and stat.S_ISBLK(info.st_mode):
+                number=info.st_rdev
+            elif fields[1]=='file' and stat.S_ISREG(info.st_mode):
+                number=info.st_dev
+            else:
+                return None
+            devices.add(f'{os.major(number)}:{os.minor(number)}')
+        return devices
+    except (OSError,UnicodeError,ValueError,OverflowError):
+        return None
+
+
+def block_observations(part, mounts, swaps=None):
+    """Report observed flags, not whether a block device is safe to change."""
+    number=read(part/'dev')
+    if mounts is None or not re.fullmatch(r'[0-9]+:[0-9]+',number):
+        mounted='unknown'
+    else:
+        mounted='mounted' if number in mounts else 'not observed'
+    ro={'0':'no','1':'yes'}.get(read(part/'ro'),'unknown')
+    try:
+        held='present' if any((part/'holders').iterdir()) else 'not seen'
+    except OSError:
+        held='unknown'
+    swap=('unknown' if swaps is None or not re.fullmatch(r'[0-9]+:[0-9]+',number) else
+          'observed' if number in swaps else 'not observed')
+    return [f'  Mount: {mounted}', f'  Read-only: {ro} / Holders: {held}', f'  Swap: {swap}']
+
+
 def report(page, root=Path('/'), home=None):
     home = home or Path.home()
     installed = (root/'etc/installed').exists()
     if page == 'Hardware':
         return hardware(root)
     if page == 'Storage':
-        rows = ['Installed system' if installed else 'Live session / changes are temporary']
+        rows = ['Installed system' if installed else 'Live session / changes are temporary',
+                'Snapshots are not safe-to-format checks.']
+        mounts=mount_devices(root)
+        swaps=swap_devices(root)
         for label, path in [('System', root), ('Home', home)]:
             total, _, free = shutil.disk_usage(path)
             rows.append(f'{label}: {free/2**30:.1f} of {total/2**30:.1f} GiB free')
@@ -151,6 +363,7 @@ def report(page, root=Path('/'), home=None):
                 if read(disk/'removable') == '1':
                     flags.append('removable')
                 rows.append(f'{disk.name}   /   {int(sectors)/2**21:.1f} GiB ' + ', '.join(flags))
+                rows.extend(block_observations(disk,mounts,swaps))
                 for part in sorted(disk.glob('*/partition')):
                     size = read(part.parent/'size')
                     if not size.isdecimal():
@@ -160,14 +373,37 @@ def report(page, root=Path('/'), home=None):
                         if read(holder/'dm/uuid').startswith('CRYPT-LUKS'):
                             suffix = ' / LUKS open'
                     rows.append(f'  {part.parent.name}   {int(size)/2048:.0f} MiB{suffix}')
+                    rows.extend(block_observations(part.parent,mounts,swaps))
         return rows
     if page == 'Drivers':
         rows = ['Kernel   /   ' + platform.release()[:26]]
         for bus in ('pci','usb'):
             devices = list((root/'sys/bus'/bus/'devices').glob('*'))
-            drivers = sorted({(p/'driver').resolve().name for p in devices if (p/'driver').is_symlink()})
+            drivers = set()
+            uncertain = 0
+            for device in devices:
+                link = device/'driver'
+                try:
+                    mode = link.lstat().st_mode
+                    if not stat.S_ISLNK(mode):
+                        uncertain += 1
+                        continue
+                    name = link.resolve(strict=True).name
+                    name = ''.join(c if c.isascii() and (c.isalnum() or c in '_-.') else '?' for c in name)[:30]
+                    if not name:
+                        uncertain += 1
+                    else:
+                        drivers.add(name)
+                except FileNotFoundError:
+                    # Missing link is normally unbound; a broken target is unknown.
+                    if link.is_symlink() or not device.exists():
+                        uncertain += 1
+                except (OSError, RuntimeError):
+                    uncertain += 1
             rows.append(f'{bus.upper()}   /   {len(devices)} devices, {len(drivers)} drivers')
-            rows.extend(drivers)
+            if uncertain:
+                rows.append(f'{uncertain} binding(s) unknown / refresh')
+            rows.extend(sorted(drivers))
         return rows
     if page == 'Security':
         return ['Firewall startup: ' + ('Loaded' if (root/'run/firewall-ready').exists() else 'Not confirmed'),

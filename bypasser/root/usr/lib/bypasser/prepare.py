@@ -89,6 +89,29 @@ def run(*args,key=b''):
                    stderr=subprocess.DEVNULL, timeout=240)
 
 
+
+def mounted(device, source=Path('/proc/self/mountinfo')):
+    """Check this mount namespace; this cannot detect mounts in other namespaces."""
+    identity=f'{os.major(device)}:{os.minor(device)}'
+    lines=source.read_text().splitlines()
+    if not lines:
+        raise ValueError('Mount inventory unavailable.')
+    found=False
+    for line in lines:
+        fields=line.split()
+        try:
+            separator=fields.index('-')
+            valid=(separator>=6 and len(fields)>=separator+4
+                   and fields[0].isdecimal() and fields[1].isdecimal()
+                   and re.fullmatch(r'[0-9]+:[0-9]+',fields[2]))
+        except (ValueError, IndexError):
+            valid=False
+        if not valid:
+            raise ValueError('Mount inventory unavailable.')
+        found |= fields[2]==identity
+    return found
+
+
 def format_disk(name, original, phrase):
     verify_blank(name,original)
     if identity(name)!=original:
@@ -106,9 +129,17 @@ def format_disk(name, original, phrase):
         for number, start in [('1',2048),('2',3147776)]:
             path=BLOCK/partition(name,number)
             node=(DEV/path.name).lstat()
+            sectors=int(value(path/'size'))
+            # Verify the actual extent, not just the start: a replaced or
+            # resized partition must not redirect a formatter across GPT or
+            # onto the neighbouring filesystem. GPT reserves its final 33 sectors.
+            extent_ok=(sectors==1536*MIB//512 if number=='1' else
+                       5*1024**3//512<=sectors<=original[0]//512-33-start)
             if (not stat.S_ISBLK(node.st_mode) or path.resolve().parent!=(BLOCK/name).resolve()
                     or value(path/'dev') != f'{os.major(node.st_rdev)}:{os.minor(node.st_rdev)}'
-                    or int(value(path/'start'))!=start or value(path/'partition')!=number):
+                    or int(value(path/'start'))!=start or value(path/'partition')!=number
+                    or value(path/'ro')!='0' or any((path/'holders').iterdir())
+                    or mounted(node.st_rdev) or not extent_ok):
                 raise ValueError('Partition layout changed.')
     recheck()
     run('/usr/sbin/mkfs.fat','-F','32',esp)

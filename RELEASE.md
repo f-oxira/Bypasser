@@ -1,7 +1,8 @@
-# Bypasser 0.2.0 · development build guide
+# Bypasser · development build guide
 
 **Not a stable release.** The version identifies a development series. Use the
-full Git revision in `release.json` to distinguish builds. No production key is
+full Git revision in `release.json` to distinguish builds. The current version
+is defined in `bypasser/root/etc/os-release`. No production key is
 in this repository. GitHub Actions artifacts are temporary, not signed releases.
 
 ## Get and check a test image
@@ -12,9 +13,12 @@ in this repository. GitHub Actions artifacts are temporary, not signed releases.
 2. Download `bypasser-live` into a new folder. Extract the ZIP. Keep
    `bypasser.iso`, `release.json` and `SHA512SUMS` together. These filenames
    deliberately differ from the input archives in the source checkout.
-3. From a trusted checkout run `python3 bypasser/release.py verify /path/to/folder`
-   (Python 3.11+). Alternatively, in the extracted directory run
-   `sha512sum -c SHA512SUMS` and compare the revision with the intended commit.
+3. Obtain the intended full 40-character lowercase Git commit independently.
+   From a trusted checkout run `python3 bypasser/release.py verify /path/to/folder
+   --revision FULL_COMMIT` (Python 3.11+). This checks both files and compares
+   the metadata revision. Alternatively, in the extracted directory run
+   `sha512sum -c SHA512SUMS` and compare `release.json`'s revision with the
+   intended commit yourself. Stop if a check fails or a file is missing.
 4. A checksum detects damage, not a malicious replacement of both image and
    checksum. For a signed image, use the separately authenticated release key
    and [signature instructions](SECURITY.md#signed-catalogues-and-release-images).
@@ -85,9 +89,16 @@ is separate. Never copy test keys or test firmware variable files to real hardwa
 | Encrypted volume cannot unlock | Check the original boot keyboard layout. Login and recovery codes cannot replace a lost LUKS passphrase. |
 | Desktop preference problem | In the ordinary GRUB path select Recovery console, authenticate, run `recover-desktop backup` then `recover-desktop reset`, and sign in again. |
 | No internet or clock sync | These VM commands intentionally use `-nic none`. The clock also needs explicit opt-in, DNS, valid TLS dates and two agreeing sources. |
+| Device not shown or not working | Device Manager → Devices refreshes the PCI and USB interface list. A bound driver is not proof of operation; an unbound interface is not necessarily an error. An installed owner can allow or block supported USB audio or video interfaces; this can interrupt audio or camera use, is not a physical power switch, and allowing may require a driver rescan or reconnect. A device may expose multiple interfaces. This view does not list every device class or control other non-radio classes. Check Driver Manager and the application’s permissions. |
+| Radio change not verified | Refresh the radio list and check for a hardware block. A removed or replaced adapter, state change during confirmation, or unavailable privileged channel cancels or makes the result uncertain; check the displayed state and reconnect safely. Per-radio controls require an installed owner session. |
 | Application stuck in foreground | Press Ctrl+] to leave a graphical session. A headless catalogue check does not prove hardware acceleration or native client support. |
 
 ## Maintainer release gates
+
+See [version and channel status](docs/release-channels.md): stable-channel
+isolation and production distribution are not yet established. The optional
+manual development-draft workflow described there does not publish or sign a
+release and is not a substitute for these gates.
 
 - Build from a clean revision. Update `bypasser/root/etc/os-release` for a new
   series; `release.py` reads it rather than maintaining a second build constant.
@@ -98,6 +109,8 @@ is separate. Never copy test keys or test firmware variable files to real hardwa
 - Review all failed/skipped steps. The EFI probe requires firmware to accept a
   signed child and reject unsigned and byte-altered children explicitly. The
   installed test is a separate check of the actual boot path.
+- Use the [redistribution review preparation](docs/redistribution-review.md)
+  and retain each build’s evidence; it is not legal approval or a complete SBOM.
 - Before wider distribution, audit licences and corresponding sources for all
   bundled components, review native clients and firmware on target hardware,
   test recovery and upgrades, and arrange an independent security review.
@@ -136,6 +149,12 @@ single signed release qualification. Follow the run links to see exact commits.
 
 | Evidence | What it covered |
 | --- | --- |
+| [Task Manager live metrics and graphs](https://github.com/f-oxira/Bypasser/actions/runs/50662459078) | Build `132c2dc`: fresh disposable UEFI installation and graphical Task Manager CPU/memory graphs accumulate samples without Refresh. Process metrics additionally exercised in a [networkless guest](https://github.com/f-oxira/Bypasser/actions/runs/50661801564), not physical hardware. |
+| [Independent repository, fresh VM](https://github.com/f-oxira/Bypasser/actions/runs/50521732659) | Build `b6bef7a`: live desktop boot, fresh virtio installation and UEFI login, Device Manager properties navigation and simulated checks. No physical hardware or production keys. |
+| [Session tool navigation](https://github.com/f-oxira/Bypasser/actions/runs/50522734664) | Build `1f042d9`: fresh installation and UEFI login with Device Manager properties and Services Manager details navigation. Later service-mode labelling is not covered by this run. |
+| [Current disk preparation probe](https://github.com/f-oxira/Bypasser/actions/runs/50521735517) | Disposable SATA and NVMe guest disks, `b6bef7a` preparation script over earlier `cb23746` ISO. GPT, FAT32 and ext4 creation, not a full installation or physical hardware. |
+| [Encrypted owner-signed installed VM](https://github.com/f-oxira/Bypasser/actions/runs/50523747685) | `b6bef7a` ISO reused with disposable owner signing keys and OVMF variables for an encrypted installation. Does not sign the live ISO or establish production trust. |
+| [NVMe and SATA installation VMs](https://github.com/f-oxira/Bypasser/actions/runs/50522982886) | Encrypted NVMe on the `cb23746` ISO; separate [plain SATA install](https://github.com/f-oxira/Bypasser/actions/runs/50522985355) reused the same ISO. Neither is physical hardware testing. |
 | [Update Manager userspace](https://github.com/f-oxira/Bypasser/actions/runs/49875750748) | Rebuilt userspace at `6149058bb`. Signed ISO staging with a tiny test image, cache tampering, app update UI, offline release set and sandbox checks passed. No ISO produced in this run. |
 | [Combined live and installed boot](https://github.com/f-oxira/Bypasser/actions/runs/49867664711) | Fresh build `ac6c447dc`: offline Brave round trip, encrypted virtio setup, test-signed installed UKI and OVMF login on the same build. |
 | [Encrypted SATA and signed staging](https://github.com/f-oxira/Bypasser/actions/runs/49873735917) | Fresh build `c775b6eb3`: isolated release staging fixture, live Brave, AHCI SATA preparation, encrypted setup, owner-signed installed boot and Update Manager navigation. Predates the notification cache shortcut. |

@@ -13,12 +13,12 @@ pages = {
  'Resource Monitor': ('','Page 1 / 5','Logical CPUs: 8','RAM: 5.1 of 8.0 GiB available','Load 1/5/15 min: 0.21 / 0.30 / 0.42','DRM render nodes: 1'),
  'Event Viewer': ('Export report','Page 1 / 1','12-17 14:52 Hardware reports completed','12-17 14:47 Schedule changed','12-17 14:41 Camera capture saved','12-17 14:30 Session started'),
  'Task Scheduler': ('Cycle interval','> Hardware reports: 60 min','  Downloads scans: Off','  Storage reports: 1440 min'),
- 'Services Manager': ('Pause / allow','> Hardware reports: Allowed / 60 min','  Downloads scans: Paused / Off','  Storage reports: Allowed / 1440 min'),
+ 'Services Manager': ('@Pause / allow','> Hardware reports: Allowed / 60 min','  Downloads scans: Paused / Off','  Storage reports: Allowed / 1440 min'),
  'Startup Apps Manager': ('Pause / allow','> Hardware reports: Allowed / Off','  Downloads scans: Allowed / Off','  Package sync: Allowed','  OS checks: Allowed','  App notices: Paused'),
  'Camera': ('Start','10 seconds / Prev or Next to change','Saved in Pictures','Live studio opens the input device.'),
  'Sound Recorder': ('Start','30 seconds / Prev or Next to change','Saved in Music','Live studio opens the input device.'),
- 'Device Manager': ('Export report','Page 1 / 5','Secure Boot: Enabled','Storage: Detected','Framebuffer: Detected','Wi-Fi: Detected'),
- 'Disk Management': ('Export report','Page 1 / 2','Installed system','System: 82.0 of 128.0 GiB free','Home: 82.0 of 128.0 GiB free','nvme0n1   128.0 GiB'),
+ 'Device Manager': ('@Export report','Page 1 / 5','Secure Boot: Enabled','Storage: Detected','Framebuffer: Detected','Wi-Fi: Detected'),
+ 'Disk Management': ('Export report','Page 1 / 3','Installed system','Snapshots are not safe-to-format checks.','System: 82.0 of 128.0 GiB free','Home: 82.0 of 128.0 GiB free'),
  'Help and Support': ('','Page 1 / 4','Ctrl+Space: search Start','6: Atlas files / 1: Terminal','7: Settings / 2: Quill Notes','Ctrl+K: Clips / Ctrl+R: Record'),
  'Firewall Manager': ('Reapply','Reapply the shipped firewall policy.','Drops unsolicited inbound traffic.','Replaces temporary local rule changes.'),
  'Font Manager': ('Install','Download / 1 of 12','Example.ttf','','User fonts for fontconfig clients only.','Install only files you trust.'),
@@ -45,6 +45,18 @@ for name, (action,*rows) in pages.items():
     env=dict(os.environ,TOOL_TITLE='Tools: '+name if rows else name,TOOL_ACTION=action,TOOL_ROWS='\n'.join(rows))
     frame=subprocess.check_output(['out/render','tool' if rows else action],env=env)
     subprocess.run(['convert','-size','960x600','-depth','8','bgra:-','-alpha','off','-strip',folder/'preview.png'],input=frame,check=True)
+
+
+# Illustrative PCI properties only; this is not a detected or verified device.
+env=dict(os.environ, TOOL_TITLE='Tools: Device properties', TOOL_ACTION='Troubleshoot',
+         TOOL_ROWS='1/8  PCI / 0000:00:02.0\nClass: 0x030000 / Display\nPCI vendor:device 1af4:1050\nDriver: virtio-pci\nStatus: Bound / not tested')
+frame=subprocess.check_output(['out/render','tool'],env=env)
+subprocess.run(['convert','-size','960x600','-depth','8','bgra:-','-alpha','off','-strip',root/'device-manager/properties.png'],input=frame,check=True)
+
+env=dict(os.environ, TOOL_TITLE='Tools: Service details', TOOL_ACTION='',
+         TOOL_ROWS='Downloads scans\nSchedule: 60 min\nMode: Auto paused / session only\nRequires Shield and definitions.\nJob lock: Not observed / snapshot')
+frame=subprocess.check_output(['out/render','tool'],env=env)
+subprocess.run(['convert','-size','960x600','-depth','8','bgra:-','-alpha','off','-strip',root/'services-manager/details.png'],input=frame,check=True)
 
 # The media previews use generated test inputs, never a developer device.
 import math

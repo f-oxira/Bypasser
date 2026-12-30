@@ -50,27 +50,36 @@ def package(folder, revision):
         out.write(checksums(folder))
 
 
-def verify(folder):
+def verify(folder, expected_revision=None):
     for name in ('SHA512SUMS', 'release.json'):
         path = folder/name
         if path.is_symlink() or not path.is_file() or path.stat().st_size>4096:
             raise ValueError('Invalid metadata file')
     if (folder/'SHA512SUMS').read_bytes() != checksums(folder).encode():
         raise ValueError('Release checksum mismatch')
-    validate(json.loads((folder/'release.json').read_bytes()), folder/'bypasser.iso')
+    data = json.loads((folder/'release.json').read_bytes())
+    validate(data, folder/'bypasser.iso')
+    if expected_revision is not None:
+        if not re.fullmatch(r'[0-9a-f]{40}', expected_revision):
+            raise ValueError('Expected revision must be a full lowercase Git commit')
+        if data['revision'] != expected_revision:
+            raise ValueError('Release revision does not match expected commit')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['package','verify'])
     parser.add_argument('directory', type=Path, default=ROOT/'out', nargs='?')
+    parser.add_argument('--revision', help='expected full lowercase Git commit (verify only)')
     args = parser.parse_args()
     if args.action == 'package':
+        if args.revision is not None:
+            parser.error('--revision is only valid with verify')
         try:
             revision = subprocess.check_output(['git','rev-parse','HEAD'], cwd=ROOT, text=True).strip()
         except (OSError, subprocess.CalledProcessError):
             revision = 'source-archive'
         package(args.directory, revision)
     else:
-        verify(args.directory)
+        verify(args.directory, args.revision)
         print('ISO and metadata match SHA512SUMS. This is not signature verification.')

@@ -1,6 +1,8 @@
 """User-session tools. VPN requests use fixed owner-only seat operations."""
 import http.client
+import fcntl
 import os
+import re
 from pathlib import Path
 import signal
 import stat
@@ -65,7 +67,76 @@ def toggle(path):
         path.touch(mode=0o600,exist_ok=False)
 
 
+def record_job_return(index, result):
+    """Best-effort, bounded history of the last return, never a health claim."""
+    if result not in ('returned','error'):
+        raise ValueError('Invalid job result')
+    name=None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w',dir=BASE,prefix='.job-result-',delete=False) as out:
+            name=out.name
+            out.write(result+' '+time.strftime('%Y-%m-%d %H:%M',time.gmtime())+'\n')
+        os.replace(name,BASE/f'job-{index}.last')
+    except OSError:
+        if name:
+            try:
+                os.unlink(name)
+            except OSError:
+                pass
+
+
+def last_job_return(index):
+    """Read only a small regular result file; a missing record proves nothing."""
+    if not isinstance(index,int) or not 0<=index<len(JOBS):
+        return 'Unknown'
+    fd=None
+    try:
+        fd=os.open(BASE/f'job-{index}.last',os.O_RDONLY|os.O_NONBLOCK|os.O_NOFOLLOW|os.O_CLOEXEC)
+        info=os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or not 0<info.st_size<=80:
+            return 'Unknown'
+        text=os.read(fd,81).decode('ascii').strip()
+        match=re.fullmatch(r'(returned|error) ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2})',text)
+        if not match:
+            return 'Unknown'
+        time.strptime(match[2],'%Y-%m-%d %H:%M')
+        return ('Returned' if match[1]=='returned' else 'Error')+' '+match[2]+' UTC'
+    except (OSError,UnicodeError,ValueError):
+        return 'Unknown'
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
 def scheduled(index):
+    """Prevent overlapping manual and automatic runs of the same session job.
+
+    The advisory lock coordinates cooperating processes in one user profile;
+    it is not a security boundary against processes owned by the same user.
+    """
+    if not isinstance(index,int) or not 0<=index<len(JOBS):
+        raise ValueError('Unknown job')
+    BASE.mkdir(parents=True,exist_ok=True,mode=0o700)
+    fd=os.open(BASE/f'job-{index}.lock',os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW|os.O_CLOEXEC,0o600)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError('Invalid job lock')
+        try:
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:
+            return 'Already running.'
+        try:
+            result=_run_scheduled(index)
+        except Exception:
+            record_job_return(index,'error')
+            raise
+        record_job_return(index,'returned')
+        return result
+    finally:
+        os.close(fd)
+
+
+def _run_scheduled(index):
     if index==2:
         (BASE/'storage.txt').write_text('\n'.join(manager.report('Storage'))+'\n')
     elif index==0:
@@ -83,17 +154,36 @@ def valid_interval(value):
     return value.isascii() and value.isdecimal() and len(value)<=5 and 5<=int(value)<=10080
 
 
-def event_rows(query):
+def event_rows(query, paths=None):
+    """Bounded, best-effort tails, grouped by source rather than global time."""
     lines=[]
-    for path in (BASE/'events',BASE/'events.old',Path('/var/log/messages'),Path('/var/log/syslog')):
+    if paths is None:
+        paths=(BASE/'events',BASE/'events.old',Path('/var/log/messages'),Path('/var/log/syslog'))
+    for path in paths:
         try:
-            if not stat.S_ISREG(path.lstat().st_mode):
-                continue
-            with path.open('rb') as log:
-                log.seek(max(0,os.fstat(log.fileno()).st_size-131072))
-                for line in reversed(log.read(131072).decode(errors='replace').splitlines()):
-                    if query.casefold() in line.casefold():
-                        lines.append(line.replace('\0','?'))
+            # Open without following symlinks or blocking on a substituted FIFO;
+            # check the opened object, not a potentially stale pathname stat.
+            fd=os.open(path,os.O_RDONLY|os.O_NONBLOCK|os.O_NOFOLLOW|os.O_CLOEXEC)
+            with os.fdopen(fd,'rb') as log:
+                info=os.fstat(log.fileno())
+                if not stat.S_ISREG(info.st_mode):
+                    continue
+                offset=max(0,info.st_size-131072)
+                log.seek(offset-1 if offset else 0)
+                data=log.read(131073 if offset else 131072)
+            if offset:
+                # Use the preceding byte to distinguish a record boundary from
+                # a fragment; never present a partial first record as whole.
+                previous,data=data[:1],data[1:]
+                if previous!=b'\n':
+                    data=data.partition(b'\n')[2]
+            label=''.join(c if c.isascii() and (c.isalnum() or c in '._-') else '?' for c in path.name)[:24]
+            for line in reversed(data.decode('utf-8',errors='replace').split('\n')):
+                line=''.join(c if c.isprintable() else '?' for c in line)
+                if line and query.casefold() in line.casefold():
+                    lines.append(label+': '+line[:512]+('…' if len(line)>512 else ''))
+                    if len(lines)>=2000:
+                        return lines
         except OSError:
             continue
     return lines or ['No matching readable events']
@@ -561,7 +651,7 @@ def task_manager():
                   f'Visible processes: {len(tasks)}',f'Total: {total/1048576:.2f} GiB',
                   f'In use: {(total-free)/1048576:.2f} GiB',f'Available: {free/1048576:.2f} GiB']
         else:
-            rows=[f'{p[1]}\t{p[0]}\t{states.get(p[2],p[2])}\t{usage[p[0]]:.1f}%\t{p[3]} MB' for p in visible]
+            rows=[f'{p[1]}\t{p[0]}\t{states.get(p[2],p[2])}\t{usage[p[0]]:.1f}%\t{p[3]} MB\t{p[4]}' for p in visible]
         header=f'{cpu} {mem} {len(tasks)} {page+1} {pages} {int(performance)} {slot} {int(allowed)} {sort}'
         key=prompt('Task Manager',rows,header)
         if not key:
@@ -592,23 +682,265 @@ def task_manager():
                 selected=None
 
 
-def radio_controls(channel):
-    which=0
+
+
+
+def job_lock_snapshot(index, locks=Path('/proc/locks'), proc=Path('/proc')):
+    """Observe cooperating job locks without acquiring one or delaying a job.
+
+    This is a momentary advisory-lock observation, not process health. Lock
+    tables may be inaccessible or filtered by the caller's PID namespace.
+    """
+    if not isinstance(index,int) or not 0<=index<len(JOBS):
+        return 'Unknown'
+    fd=None
+    try:
+        fd=os.open(BASE/f'job-{index}.lock',os.O_RDONLY|os.O_NONBLOCK|os.O_NOFOLLOW|os.O_CLOEXEC)
+        file=os.fstat(fd)
+        if not stat.S_ISREG(file.st_mode):
+            return 'Unknown'
+        target=(os.major(file.st_dev),os.minor(file.st_dev),file.st_ino)
+        uncertain=False
+        for line in locks.read_text().splitlines():
+            fields=line.split()
+            # Waiting entries are not held locks. Ignore other lock types.
+            if len(fields)>1 and fields[1]=='->':
+                continue
+            if len(fields)>1 and fields[1]=='FLOCK':
+                if len(fields)<8:
+                    return 'Unknown'
+                try:
+                    major,minor,inode=fields[5].split(':')
+                    device=(int(major,16),int(minor,16),int(inode))
+                except ValueError:
+                    return 'Unknown'
+                if device==target:
+                    return 'Held'
+                # Overlayfs may report the upper filesystem's device in
+                # /proc/locks while stat() reports the overlay's device. Resolve
+                # candidate owners' descriptors without taking a lock ourselves.
+                if device[2]==target[2]:
+                    pid=fields[4]
+                    if not pid.isascii() or not pid.isdecimal() or int(pid)==0:
+                        uncertain=True
+                        continue
+                    try:
+                        with os.scandir(proc/pid/'fd') as descriptors:
+                            for descriptor in descriptors:
+                                try:
+                                    opened=descriptor.stat(follow_symlinks=True)
+                                except OSError:
+                                    uncertain=True
+                                    continue
+                                if (opened.st_dev,opened.st_ino)==(file.st_dev,file.st_ino):
+                                    return 'Held'
+                    except OSError:
+                        uncertain=True
+        return 'Unknown' if uncertain else 'Not observed'
+    except FileNotFoundError:
+        # A missing lock table cannot establish even an approximate status.
+        if fd is not None:
+            return 'Unknown'
+        return 'Not observed'
+    except (OSError,UnicodeError):
+        return 'Unknown'
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def service_details(index):
+    """Show session configuration and a snapshot of the cooperative lock."""
+    if not 0 <= index < len(JOBS):
+        return
+    requires=('Requires writable home directory.',
+              'Requires Shield and definitions.',
+              'Requires accessible home and system.')
     while True:
-        kind=('wlan','bluetooth')[which]
-        radios=[node for node in Path('/sys/class/rfkill').glob('rfkill*') if manager.read(node/'type')==kind]
-        blocked=any(manager.read(node/'soft')=='1' for node in radios)
-        hard=any(manager.read(node/'hard')=='1' for node in radios)
-        state='Not detected' if not radios else 'Hardware blocked' if hard else 'Disabled' if blocked else 'Enabled'
-        key=prompt('Device power',[('Wi-Fi','Bluetooth')[which],state,'Prev / Next selects device type.','Applies to all radios of this type.'],('Enable' if blocked else 'Disable') if radios and not hard else '')
+        slot=5 if index==2 else index
+        interval=manager.read(BASE/f'interval{slot}')
+        paused=(BASE/f'pause{slot}').exists()
+        schedule=(interval+' min' if valid_interval(interval) else 'Off')
+        mode=('Auto paused' if valid_interval(interval) else 'Manual / auto paused') if paused else ('Automatic' if valid_interval(interval) else 'Manual only')
+        key=prompt('Service details',[JOBS[index],
+               'Schedule: '+schedule+' / '+mode,
+               requires[index],
+               'Job lock: '+job_lock_snapshot(index)+' / snapshot',
+               'Last: '+last_job_return(index)])
+        if not key:
+            return index
+        if key in ('<','>'):
+            index=(index+(1 if key=='>' else -1))%len(JOBS)
+
+
+def usb_interface_state(device,root):
+    """Audio/video interface authorization is a snapshot, not physical power."""
+    kind=device.get('class','').removeprefix('0x')
+    if device.get('bus')!='USB' or kind not in ('01','0e'):
+        return None
+    address=device.get('address','')
+    if len(address)>40 or not re.fullmatch(r'[0-9]+-[0-9]+(?:\.[0-9]+)*:[0-9]+\.[0-9]+',address):
+        return None
+    node=root/'sys/bus/usb/devices'/address
+    try:
+        info=node.stat()
+        identity=(info.st_dev,info.st_ino)
+        inode=info.st_ino
+        if identity!=device.get('_identity'):
+            return None
+        klass=manager.read(node/'bInterfaceClass')
+        authorized=manager.read(node/'authorized')
+        info=node.stat()
+        if not 0<inode<2**64 or (info.st_dev,info.st_ino)!=identity:
+            return None
+    except OSError:
+        return None
+    if klass!=kind or authorized not in ('0','1'):
+        return None
+    return inode,int(authorized)
+
+
+def change_usb_interface(channel,device,root,state):
+    """Ask the owner gate to set a confirmed interface state, then read back."""
+    inode,authorized=state
+    target=1-authorized
+    action='Allow' if target else 'Block'
+    kind=device['class'].removeprefix('0x')
+    if kind not in ('01','0e'):
+        return
+    label='audio' if kind=='01' else 'video'
+    if prompt('Confirm change',[device['address'],
+              'Allow or block this '+label+' interface.',
+              'Audio or camera use may be interrupted.',
+              'Allowing may require driver rescan.'],action)!='s':
+        return
+    packet=(bytes((0,ord('j' if kind=='01' else 'k'),target))+inode.to_bytes(8,'big')+
+            device['address'].encode('ascii')+b'\0')
+    try:
+        channel.sendall(packet)
+        result=channel.recv(1)
+    except (OSError,UnicodeError):
+        result=b''
+    if result!=b'\0' or usb_interface_state(device,root)!=(inode,target):
+        prompt('Unavailable',['Change not verified. Refresh device list.',
+               'Reconnect the device if necessary.'])
+
+
+def device_properties(root=Path('/'),channel=None):
+    """Per-device properties; owner-only USB audio/video authorization is optional."""
+    index = 0
+    selected = None
+    while True:
+        devices = manager.device_inventory(root)
+        if not devices:
+            selected = None
+            if not prompt('Device properties', ['No PCI devices or USB interfaces found.',
+                          'Refresh or reconnect external devices.', 'Availability is not a hardware test.']):
+                return
+            continue
+        if selected is not None:
+            index = next((i for i, item in enumerate(devices)
+                          if (item['bus'], item['address']) == selected), index)
+        index = min(index, len(devices)-1)
+        device = devices[index]
+        selected = (device['bus'], device['address'])
+        binding = device.get('binding', 'bound' if device['driver'] else 'unbound')
+        driver_label = device['driver'] if binding == 'bound' else ('Unknown' if binding == 'unknown' else 'No visible binding')
+        status = {'bound':'Bound / not tested', 'unbound':'Unbound / review'}.get(binding, 'Unknown / refresh')
+        power = usb_interface_state(device,root) if channel is not None else None
+        rows = [f"{index+1}/{len(devices)}  {device['bus']} / {device['address']}",
+                'Class: '+device['class']+' / '+manager.device_class(device),
+                device['bus']+' vendor:device '+device['ids'],
+                'Driver: '+driver_label,
+                ('USB '+('audio' if device['class'].removeprefix('0x')=='01' else 'video')+': '+('Allowed' if power[1] else 'Blocked')+' / '+status if power else 'Status: '+status)]
+        key = prompt('Device properties', rows, '@Troubleshoot' if power else 'Troubleshoot')
         if not key:
             return
         if key in ('<','>'):
-            which=1-which
-        if key=='s' and radios and not hard and prompt('Confirm change',[kind,'Connections may be interrupted.'],'Confirm')=='s':
-            channel.sendall(bytes((0,ord('K'),which+1,int(not blocked))))
-            if channel.recv(1)!=b'\0':
-                prompt('Unavailable',['Cannot change radio state.'])
+            index = (index+(1 if key=='>' else -1)) % len(devices)
+            selected = (devices[index]['bus'], devices[index]['address'])
+        elif key == 'g' and power is not None:
+            change_usb_interface(channel,device,root,power)
+        elif key == 's':
+            prompt('Troubleshooting', [device['bus']+' / '+device['address'],
+                   *manager.device_advice(device)])
+
+
+def radio_controls(channel,root=Path('/sys/class/rfkill')):
+    index=0
+    selected=None
+    while True:
+        devices=[]
+        for node in sorted(root.glob('rfkill[0-9]*')):
+            kind=manager.read(node/'type')
+            if kind in ('wlan','bluetooth') and node.name[6:].isdecimal():
+                devices.append((node,kind))
+        if not devices:
+            selected=None
+            if not prompt('Device power',['No Wi-Fi or Bluetooth radios found.',
+                          'Check firmware settings and USB adapters.', 'See Driver Manager for missing bindings.']):
+                return
+            continue
+        if selected is not None:
+            index=next((i for i,(node,kind) in enumerate(devices)
+                        if (node.name,kind)==selected), index)
+        index%=len(devices)
+        node,kind=devices[index]
+        selected=(node.name,kind)
+        try:
+            inode=node.stat().st_ino
+        except OSError:
+            inode=0
+        current_kind=manager.read(node/'type')
+        raw=manager.read(node/'name') or node.name
+        # sysfs labels are device-provided; keep them to one printable row.
+        name=''.join(c if ' '<=c<='~' else '?' for c in raw)[:30] or node.name
+        soft,hard=(manager.read(node/key) for key in ('soft','hard'))
+        try:
+            same=inode and node.stat().st_ino==inode
+        except OSError:
+            same=False
+        available=(current_kind==kind and same and soft in ('0','1') and
+                   hard=='0' and 0<inode<2**64)
+        state=('Disabled' if soft=='1' else 'Enabled') if available else 'Hardware blocked' if hard=='1' else 'Unavailable'
+        hint='Check physical switch or airplane key.' if hard=='1' else 'Refresh or reconnect the adapter.' if not available else 'Enable to reconnect.' if soft=='1' else 'Use Quick Settings to connect.'
+        driver=node/'device/driver'
+        try:
+            raw=driver.resolve(strict=True).name if driver.is_symlink() else ''
+        except (OSError,RuntimeError):
+            raw=''
+        binding=''.join(c if c.isascii() and (c.isalnum() or c in '_-.') else '?' for c in raw)[:30] or 'See Driver Manager'
+        rows=[f'{index+1}/{len(devices)}  {kind} / {node.name}',name,'Power: '+state,
+              'Driver: '+binding,hint]
+        action='Enable' if soft=='1' else 'Disable'
+        key=prompt('Device power',rows,action if available else '')
+        if not key:
+            return
+        if key in ('<','>'):
+            index=(index+(1 if key=='>' else -1))%len(devices)
+            selected=(devices[index][0].name,devices[index][1])
+        if key=='s' and available and prompt('Confirm change',[name,node.name,'Connections may be interrupted.'],action)=='s':
+            target=int(soft=='0')
+            number=int(node.name[6:])
+            if number>0xffffffff:
+                prompt('Unavailable',['Invalid radio index. Refresh device list.'])
+                continue
+            packet=(bytes((0,ord('K'),1 if kind=='wlan' else 2,target))+
+                    number.to_bytes(4,'big')+inode.to_bytes(8,'big'))
+            try:
+                channel.sendall(packet)
+                result=channel.recv(1)
+            except OSError:
+                result=b''
+            try:
+                same=node.stat().st_ino==inode
+                observed=(manager.read(node/'type'),manager.read(node/'soft'),manager.read(node/'hard'))
+                same=bool(same and node.stat().st_ino==inode)
+            except OSError:
+                same=False
+                observed=()
+            if result!=b'\0' or not same or observed!=(kind,str(target),'0'):
+                prompt('Unavailable',['Change not verified. Refresh device list.', 'Check the hardware switch and driver.'])
 
 
 def gui(title,channel=None):
@@ -712,6 +1044,15 @@ def gui(title,channel=None):
             index=min(len(names)-1,index//5*5+int(key)-1)
         if key in ('<','>'):
             index=max(0,index+(step if key=='>' else -step))
+        if key=='d' and title in ('Device Manager','Services Manager'):
+            if title=='Device Manager':
+                if channel is None:
+                    device_properties()
+                else:
+                    device_properties(channel=channel)
+            else:
+                index=service_details(index)
+            continue
         if key=='a' and channel is not None:
             if title=='Device Manager':
                 radio_controls(channel)

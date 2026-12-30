@@ -44,7 +44,7 @@ def devices(caps, dev=Path('/dev')):
     import re
     rules=[]
     if caps['playback'] or caps['microphone']:
-        rules.append(r'snd/controlC[0-9]+')
+        rules.extend((r'snd/controlC[0-9]+', r'snd/timer'))
     if caps['playback']:
         rules.append(r'snd/pcmC[0-9]+D[0-9]+p')
     if caps['microphone']:

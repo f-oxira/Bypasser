@@ -235,6 +235,32 @@ int main(int argc,char **argv)
     memset(answer,0,sizeof answer);
     char *panel_fixture[]={"manage","Tools: Control Panel","Open","> System Manager\n  Device Manager"};
     init_dialog(panel_fixture); paint(); assert(hit(150,240)=='2');
+    char *device_fixture[]={"manage","Tools: Device Manager","@Export report","Page 1 / 1\nWi-Fi: Detected"};
+    char *service_fixture[]={"manage","Tools: Services Manager","@Pause / allow","> Hardware reports: Allowed / Off"};
+    for (int compact=0;compact<2;compact++) for (int service=0;service<2;service++) {
+        canvas(compact?480:960,compact?400:600);
+        init_dialog(service?service_fixture:device_fixture); paint();
+        int details_button=0;
+        for (int i=0;i<count;i++) if (buttons[i].key=='d') {
+            assert(hit(buttons[i].x+4,buttons[i].y+4)=='d'); details_button++;
+        }
+        assert(details_button==1 && action('d')==NEXT && !strcmp(answer,"d"));
+        memset(answer,0,sizeof answer);
+    }
+    char *video_fixture[]={"manage","Tools: Device properties","@Troubleshoot","USB / 1-2:1.0\nUSB video: Allowed"};
+    for (int compact=0;compact<2;compact++) {
+        canvas(compact?480:960,compact?400:600);
+        init_dialog(video_fixture); paint();
+        int video_button=0;
+        for (int i=0;i<count;i++) if (buttons[i].key=='g') {
+            assert(hit(buttons[i].x+4,buttons[i].y+4)=='g'); video_button++;
+        }
+        assert(video_button==1 && action('g')==NEXT && !strcmp(answer,"g"));
+        memset(answer,0,sizeof answer);
+        video_fixture[2]="Troubleshoot"; paint();
+        for (int i=0;i<count;i++) assert(buttons[i].key!='g');
+        video_fixture[2]="@Troubleshoot";
+    }
     canvas(480,400); init_dialog(agenda); paint(); assert(action(27)==CANCEL);
     dialog=NULL;
     assert(!mkdir(".local",0700) && !mkdir(".local/share",0700) && !mkdir(".local/share/applications",0700));
@@ -666,6 +692,63 @@ int main(int argc,char **argv)
     for (int i=0;i<65;i++) action('A');
     paint(); assert(action(NEXT)==0 && too_long);
     action(127); assert(action(NEXT)==NEXT && strlen(answer)==64);
+    // Aggregate samples are live, while selectable process rows remain fixed.
+    assert(!mkdir("metric-proc",0700));
+    supply("metric-proc/stat","cpu 20 0 10 70 0 0 0 0");
+    supply("metric-proc/meminfo","MemTotal: 1000 kB\nMemAvailable: 600 kB");
+    struct task_metrics metrics={0};
+    assert(task_read_metrics("metric-proc",&metrics));
+    assert(!metrics.have_cpu && metrics.have_mem && metrics.mem==40);
+    supply("metric-proc/stat","cpu 50 0 20 130 0 0 0 0");
+    assert(task_read_metrics("metric-proc",&metrics));
+    assert(metrics.have_cpu && metrics.cpu==40 && metrics.count==2);
+    supply("metric-proc/meminfo","MemTotal: 1000 kB");
+    assert(!task_read_metrics("metric-proc",&metrics));
+    supply("metric-proc/meminfo","MemTotal: 1000 kB\nMemAvailable: 1200 kB");
+    assert(!task_read_metrics("metric-proc",&metrics));
+    supply("metric-proc/meminfo","MemTotal: 1000 kB\nMemAvailable: 600 kB");
+    supply("metric-proc/stat","cpu malformed");
+    assert(!task_read_metrics("metric-proc",&metrics));
+    for (int i=0;i<40;i++) {
+        char data[128]; snprintf(data,sizeof data,"cpu %d 0 20 130 0 0 0 0",51+i);
+        supply("metric-proc/stat",data); assert(task_read_metrics("metric-proc",&metrics));
+    }
+    // Exercise the parser against a real same-user process as well as the
+    // synthetic PID-reuse fixture below.
+    FILE *self=fopen("/proc/self/stat","r"); assert(self);
+    char self_line[4096]; assert(fgets(self_line,sizeof self_line,self)); fclose(self);
+    char *self_rest=strrchr(self_line,')'); assert(self_rest && self_rest[1]==' ');
+    self_rest+=2;
+    char *self_fields[20];
+    for (int i=0;i<20;i++) self_fields[i]=strsep(&self_rest," ");
+    unsigned long long self_start; assert(task_number(self_fields[19],&self_start));
+    char self_row[128];
+    snprintf(self_row,sizeof self_row,"test\t%ld\tRunning\t0%%\t0 MB\t%llu",(long)getpid(),self_start);
+    task_init_processes(self_row); task_read_processes("/proc",0,false);
+    assert(task_processes[0].available && task_processes[0].start==self_start);
+    assert(!mkdir("metric-proc/700",0700));
+    task_init_processes("demo\t700\tRunning\t2.5%\t23 MB\t123");
+    supply("metric-proc/700/stat","700 (demo) R 1 2 3 4 5 6 7 8 9 10 20 5 13 14 15 16 17 18 123 20 1024 22");
+    task_read_processes("metric-proc",0,false);
+    assert(task_processes[0].available && !task_processes[0].have_cpu);
+    assert(task_processes[0].memory_mb==1024*(unsigned long long)sysconf(_SC_PAGESIZE)/1048576);
+    supply("metric-proc/700/stat","700 (demo) S 1 2 3 4 5 6 7 8 9 10 25 10 13 14 15 16 17 18 123 20 2048 22");
+    task_read_processes("metric-proc",100,true);
+    assert(task_processes[0].available && task_processes[0].have_cpu &&
+           task_processes[0].cpu_tenths==100 && task_processes[0].state=='S');
+    supply("metric-proc/700/stat","700 (reused) R 1 2 3 4 5 6 7 8 9 10 99 99 13 14 15 16 17 18 124 20 2048 22");
+    task_read_processes("metric-proc",100,true);
+    assert(!task_processes[0].available && !task_processes[0].baseline);
+    unlink("metric-proc/700/stat"); rmdir("metric-proc/700");
+    task_live=metrics; task_live.attempted=true;
+    char *task[]={"manage","Tools: Task Manager","14 32 1 1 1 1 -1 0 m",
+        "Logical processors: 4\nLoad average: 0.5\nVisible processes: 1\nTotal: 1 GiB\nIn use: 0.5 GiB\nAvailable: 0.5 GiB"};
+    init_dialog(task); canvas(480,400); paint();
+    canvas(1280,720); paint();
+    task[2]="14 32 1 1 1 0 -1 0 m";
+    task[3]="demo\t700\tRunning\t2.5%\t23 MB\t123";
+    paint(); assert(strstr(task[3],"demo\t700"));
+    unlink("metric-proc/stat"); unlink("metric-proc/meminfo"); rmdir("metric-proc");
     free(screen);
     puts("Window controls, task switching, file paging, preferences, wired controls and power checks passed.");
 }

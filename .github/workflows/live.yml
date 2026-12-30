@@ -23,6 +23,14 @@ on:
         description: With install_run, check disposable blank SATA and NVMe files in a networkless guest
         type: boolean
         default: false
+      session_probe:
+        description: With install_run, check session locks, task metrics and USB class guard in a networkless guest
+        type: boolean
+        default: false
+      recovery_probe:
+        description: With install_run, test ordinary GRUB recovery on a disposable installed disk
+        type: boolean
+        default: false
       browser_probe:
         description: With install_run, test browser rendering only using an instrumented guest and current policy
         type: boolean
@@ -73,7 +81,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          sparse-checkout: bypasser
+          sparse-checkout: |
+            bypasser
+            docs
+      - run: python3 -B bypasser/tests/documentation.py
       - run: sudo apt-get update && sudo apt-get install -y xorriso squashfs-tools nftables python3-cryptography busybox-static libcrypt-dev dbus-daemon dbus-bin wpasupplicant xvfb xauth libxtst-dev libx11-dev ffmpeg
       - run: gcc -Wall -Wextra -Werror -Os bypasser/tests/clipboard.c -lX11 -lXtst -o /tmp/clipboard && timeout 20 xvfb-run -a /tmp/clipboard
       - run: ./bypasser/tests/ci-check.sh sudo unshare -mnfp --mount-proc python3 bypasser/tests/firewall.py
@@ -103,6 +114,8 @@ jobs:
       - run: python3 -B bypasser/tests/recycle.py
       - run: /usr/bin/python3 bypasser/tests/profiles.py
       - run: python3 bypasser/tests/firmware.py
+      - run: python3 -B bypasser/tests/inventory.py
+      - run: python3 -B bypasser/tests/recovery-input.py
       - run: ./bypasser/tests/ci-check.sh python3 bypasser/tests/radio-tools.py
       - run: ./bypasser/tests/quick.sh
       - run: ./bypasser/tests/ci-check.sh ./bypasser/tests/install.sh
@@ -174,6 +187,20 @@ jobs:
         run: ./bypasser/tests/ci-check.sh ./bypasser/build.sh
         env:
           USERSPACE_ONLY: ${{ inputs.userspace_only }}
+      - name: Record redistribution review evidence
+        if: ${{ steps.image.outcome == 'success' }}
+        run: |
+          extra=()
+          if [[ "${{ inputs.userspace_only }}" == true ]]; then extra+=(--userspace-only); fi
+          python3 -B bypasser/inventory.py bypasser/out "${extra[@]}"
+      - uses: actions/upload-artifact@v6
+        if: ${{ steps.image.outcome == 'success' }}
+        with:
+          name: redistribution-preparation
+          if-no-files-found: error
+          path: |
+            bypasser/out/redistribution-inventory.json
+            bypasser/out/redistribution-kernel.config
       - run: ./bypasser/tests/ci-check.sh ./bypasser/tests/luks.sh
       - run: ./bypasser/tests/ci-check.sh ./bypasser/tests/runtime.sh
         if: ${{ !cancelled() && steps.image.outcome == 'success' }}
@@ -219,6 +246,7 @@ jobs:
           ENCRYPTED_INSTALL: ${{ inputs.encrypted_install }}
           SECURE_INSTALL: ${{ inputs.secure_install }}
           TEST_CURRENT_INIT: ${{ inputs.test_current_init }}
+          CHECK_RECOVERY: ${{ inputs.recovery_probe }}
       - uses: actions/upload-artifact@v6
         if: ${{ always() && (steps.verify_disk.outcome == 'success' || steps.verify_disk.outcome == 'failure') }}
         with:
@@ -248,9 +276,10 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
       - name: Read VM console text
         run: |
-          for frame in screens/*.ppm; do
+          shopt -s nullglob
+          for frame in screens/recovery-*.ppm screens/*.ppm; do
             text=$(tesseract "$frame" stdout --psm 6 | tail -c 1200 | tr '\n' ' ' | tr -cd '[:alnum:] .,:_/-')
-            echo "::notice::VM screen: $text"
+            echo "::notice::VM screen $(basename "$frame"): $text"
           done
   installed:
     if: ${{ inputs.install_run }}
@@ -271,8 +300,8 @@ jobs:
             packages+=(cpio squashfs-tools python3-cryptography e2fsprogs openssl libcrypt-dev ovmf grub-efi-amd64-bin grub-common gdisk dosfstools mtools)
           elif [[ "${{ inputs.browser_probe }}" == true ]]; then
             packages+=(shared-mime-info cpio mtools grub-common grub-pc-bin python3-cryptography)
-          elif [[ "${{ inputs.disk_probe }}" == true ]]; then
-            packages+=(cpio gdisk)
+          elif [[ "${{ inputs.disk_probe }}" == true || "${{ inputs.session_probe }}" == true ]]; then
+            packages+=(cpio gdisk libcrypt-dev)
           else
             packages+=(ovmf gdisk dosfstools e2fsprogs tesseract-ocr)
           fi
@@ -291,7 +320,14 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/firmware"
           "$RUNNER_TEMP/firmware/bin/pip" install virt-firmware==26.12
           echo "$RUNNER_TEMP/firmware/bin" >> "$GITHUB_PATH"
-      - run: python3 bypasser/release.py verify
+      - name: Verify downloaded artifact integrity and source revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.install_run }}
+        run: |
+          revision=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq .head_sha)
+          python3 bypasser/release.py verify bypasser/out --revision "$revision"
+          (cd bypasser/out && sha512sum -c SHA512SUMS)
       - uses: actions/download-artifact@v7
         if: ${{ inputs.slot_baseline }}
         with:
@@ -306,6 +342,9 @@ jobs:
         if: ${{ inputs.disk_probe }}
         run: |
           ./bypasser/tests/ci-check.sh ./bypasser/tests/disk-probe.sh
+      - name: Check session locks, task metrics and USB class guard in a networkless guest
+        if: ${{ inputs.session_probe }}
+        run: ./bypasser/tests/ci-check.sh ./bypasser/tests/session-lock-vm.sh
       - name: Check browser rendering in a networkless guest
         if: ${{ inputs.browser_probe }}
         run: |
@@ -316,13 +355,14 @@ jobs:
           fi
       - if: ${{ inputs.guard_probe }}
         run: ./bypasser/tests/ci-check.sh ./bypasser/tests/guard-vm.sh
-      - if: ${{ !inputs.guard_probe && !inputs.browser_probe && !inputs.disk_probe && !inputs.slot_baseline }}
+      - if: ${{ !inputs.guard_probe && !inputs.browser_probe && !inputs.disk_probe && !inputs.session_probe && !inputs.slot_baseline }}
         run: ./bypasser/tests/ci-check.sh timeout 2100 python3 bypasser/tests/installed.py
         env:
           INSTALL_BUS: ${{ inputs.install_bus }}
           ENCRYPTED_INSTALL: ${{ inputs.encrypted_install }}
           SECURE_INSTALL: ${{ inputs.secure_install }}
           TEST_CURRENT_INIT: ${{ inputs.test_current_init }}
+          CHECK_RECOVERY: ${{ inputs.recovery_probe }}
       - uses: actions/upload-artifact@v6
         if: ${{ always() }}
         with:

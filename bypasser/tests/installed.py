@@ -85,6 +85,155 @@ def type_line(vm, text):
     time.sleep(.8)
 
 
+def note_visible(vm, path, expected):
+    # Enlarge the framebuffer without OCR dependencies beyond tesseract itself.
+    # Require the actual text, not just the generic Notes window or desktop.
+    deadline=time.monotonic()+25
+    text=''
+    while time.monotonic()<deadline:
+        command(vm,'screendump',filename=str(path))
+        magic,size,maxval,pixels=path.read_bytes().split(b'\n',3)
+        w,h=map(int,size.split())
+        if magic!=b'P6' or maxval!=b'255' or len(pixels)!=w*h*3:
+            raise RuntimeError('Unexpected Notes framebuffer')
+        enlarged=path.with_name(path.stem+'-large.ppm')
+        with enlarged.open('wb') as out:
+            out.write(f'P6\n{w*2} {h*2}\n255\n'.encode())
+            for y in range(h):
+                row=pixels[y*w*3:(y+1)*w*3]
+                row=b''.join(row[x:x+3]*2 for x in range(0,len(row),3))
+                out.write(row*2)
+        text=subprocess.run(['tesseract',str(enlarged),'stdout','--psm','6'],
+                            capture_output=True,text=True,timeout=15).stdout
+        if expected in text.lower():
+            return
+        time.sleep(1)
+    raise RuntimeError(f'Notes text not visible: {text[-600:]!r}')
+
+
+def power_off_signin(vm):
+    # The sign-in screen exposes Power off as a mouse target, not a keyboard
+    # shortcut. Move the default-speed PS/2 pointer from a known corner.
+    frame=OUT/'signed-out.ppm'
+    command(vm,'screendump',filename=str(frame))
+    w,h=map(int,frame.read_bytes().split(b'\n',3)[1].split())
+    def move(dx,dy):
+        command(vm,'input-send-event',events=[
+            {'type':'rel','data':{'axis':'x','value':dx}},
+            {'type':'rel','data':{'axis':'y','value':dy}}])
+        time.sleep(.04)
+    for _ in range(max(w,h)//80+3):
+        move(-80,-80)
+    x=w//2+80
+    y=(h-346)//2+(36 if h>=530 else 0)+310
+    while x or y:
+        dx=min(80,x); dy=min(80,y)
+        move(dx,dy); x-=dx; y-=dy
+    for down in (True,False):
+        command(vm,'input-send-event',events=[{'type':'btn','data':{'down':down,'button':'left'}}])
+        time.sleep(.2)
+    if vm.wait(timeout=90)!=0:
+        raise RuntimeError('Power off failed')
+    print('Sign-in Power off completed.',flush=True)
+
+
+def console_text(vm, name, expected, timeout=90):
+    """Wait for text in the real VGA console; screenshots remain diagnostic."""
+    import re
+    path=OUT/(name+'.ppm')
+    deadline=time.monotonic()+timeout
+    text=''
+    while time.monotonic()<deadline:
+        command(vm,'screendump',filename=str(path))
+        text=subprocess.run(['tesseract',str(path),'stdout','--psm','6'],
+                            capture_output=True,text=True,timeout=10).stdout.lower()
+        if re.search(expected,text):
+            print('Console reached:',name,flush=True)
+            return text
+        time.sleep(.25)
+    print('Console tail:', repr(text[-320:]), flush=True)
+    raise RuntimeError(f'Console did not reach {name}: {text[-160:]!r}')
+
+
+def console_line(vm, text):
+    # The limited command alphabet deliberately excludes shell interpolation
+    # from test data; commands below use only fixed strings.
+    symbols={' ':'spc','-':'minus','.':'dot','/':'slash',';':'semicolon',"'":'apostrophe'}
+    for c in text:
+        if c in symbols:
+            send(vm,symbols[c])
+        elif c in '&|$()>':
+            send(vm,'shift',{'&':'7','|':'backslash','$':'4','(':'9',')':'0','>':'dot'}[c])
+        elif c.isascii() and c.isupper():
+            send(vm,'shift',c.lower())
+        elif c.isascii() and (c.islower() or c.isdigit()):
+            send(vm,c)
+        else:
+            raise ValueError('Unsupported console key')
+    send(vm,'ret')
+
+
+def select_grub_recovery(vm):
+    # Pause the virtual clock while OCR runs. Otherwise the 4-second GRUB
+    # timeout can expire during screenshot processing on a slow CI runner.
+    path=OUT/'grub-recovery.ppm'
+    deadline=time.monotonic()+180
+    while time.monotonic()<deadline:
+        command(vm,'stop')
+        try:
+            command(vm,'screendump',filename=str(path))
+            text=subprocess.run(['tesseract',str(path),'stdout','--psm','6'],
+                                capture_output=True,text=True,timeout=10).stdout.lower()
+        finally:
+            command(vm,'cont')
+        if 'recovery console' in text:
+            send(vm,'down')
+            send(vm,'ret')
+            print('Selected GRUB recovery.',flush=True)
+            return
+        time.sleep(.1)
+    raise RuntimeError('GRUB recovery entry was not observed before timeout')
+
+
+def recovery_roundtrip(disk, password, key=None):
+    with machine(disk,False) as vm:
+        # The ordinary GRUB menu expires after four seconds; select only after
+        # detecting its recovery entry rather than sending keys during firmware.
+        select_grub_recovery(vm)
+        if key:
+            unlock(vm,key)
+        console_text(vm,'recovery-entry','type poweroff',180)
+        send(vm,'ret')
+        console_text(vm,'recovery-login','login:',40)
+        type_line(vm,'alex')
+        console_text(vm,'recovery-password',r'pass[wu]ord:',40)
+        type_line(vm,password)
+        console_text(vm,'recovery-shell','signed.in user console',45)
+        console_line(vm,'id -u')
+        console_text(vm,'recovery-uid',r'\b1000\b',30)
+        # Provision an isolated test preference; a fresh installation need not
+        # have created a desktop settings file yet.
+        console_line(vm,'echo recovervalue > .bypasser-desktop')
+        console_line(vm,'clear')
+        console_line(vm,'recover-desktop reset')
+        console_text(vm,'recovery-reset',r'(?m)^\s*sa[vy]ed[-_]',45)
+        console_line(vm,"test -f .bypasser-desktop || echo 12''345")
+        console_text(vm,'recovery-reset-check',r'(?m)^\s*12345\s*$',30)
+        console_line(vm,'clear')
+        console_line(vm,'recover-desktop restore $(recover-desktop list)')
+        console_text(vm,'recovery-restore',r'(?m)^\s*sa[vy]ed[-_]',45)
+        console_line(vm,"grep -q recovervalue .bypasser-desktop && echo 67''890")
+        console_text(vm,'recovery-restore-check',r'(?m)^\s*67890\s*$',30)
+        console_line(vm,"grep -q persistence Documents/Notes.txt && echo 98''765")
+        console_text(vm,'recovery-document',r'(?m)^\s*98765\s*$',30)
+        console_line(vm,'exit')
+        console_text(vm,'recovery-exit',r'type po[wu]eroff',45)
+        console_line(vm,'poweroff')
+        if vm.wait(timeout=90)!=0:
+            raise RuntimeError('Recovery power off failed')
+    print('GRUB recovery console: authenticated user reset, restore and document preservation passed.',flush=True)
+
+
 def title_matches(frame, title):
     # Match the text against the actual desktop font, not OCR guesses about
     # similarly worded prompts. Only check the label, never the input region.
@@ -100,10 +249,10 @@ def title_matches(frame, title):
         left = (w-(660 if w>=700 else 456))//2 + 20
         top = (h-374)//2 + (66 if title=='GitHub updates' else 62 if title in ('Desktop backups','Profile recovery') else 59)
         region = 360 if title in ('Desktop backups','System versions','Profile recovery') else 275
-    if title in ('Task Manager','Resource Monitor','Event Viewer'):
+    if title in ('Task Manager','Resource Monitor','Event Viewer','Device Manager','Device properties','Troubleshooting','Services Manager','Service details','Run once'):
         left=(w-(660 if w>=700 else 456))//2+20
         top=(h-374)//2+60
-    if title in ('Resource Monitor','Event Viewer') and w>=700 and h>=480:
+    if title in ('Resource Monitor','Event Viewer','Device Manager','Services Manager') and w>=700 and h>=480:
         left=(w-(860 if w>940 else w-64))//2+76
         top=(h-(540 if h>620 else h-64))//2+14
         region=355
@@ -235,6 +384,10 @@ def check_upgrade(disk,password,second,key):
 
 
 def main():
+    recovery_test = os.environ.get('CHECK_RECOVERY')=='true'
+    secure = os.environ.get('SECURE_INSTALL')=='true'
+    if recovery_test and (secure or os.environ.get('CHECK_UPDATE_MANAGER')=='true' or os.environ.get('BYPASSER_DUAL_ROOT')=='true'):
+        raise ValueError('Recovery test requires ordinary GRUB without factory-reset or UKI test')
     with tempfile.TemporaryDirectory() as folder:
         disk=Path(folder)/'test.raw'
         encrypted = os.environ.get('ENCRYPTED_INSTALL')=='true'
@@ -277,7 +430,6 @@ def main():
         if os.environ.get('BYPASSER_DUAL_ROOT')=='true':
             from installed_upgrade import transfer
             transfer(disk,key if encrypted else None)
-        secure = os.environ.get('SECURE_INSTALL')=='true'
         if secure:
             subprocess.run([Path(__file__).with_name('secure-install.sh').resolve(),disk,
                             str(encrypted).lower()],check=True)
@@ -292,14 +444,98 @@ def main():
                 raise RuntimeError(f'Installed UEFI boot: {text[-500:]!r}') from error
             type_line(vm,password)
             wait_screen(vm,OUT/'installed.ppm','ce1028',40)
+            # A distinct phrase must survive the documented graphical save,
+            # sign-out, power-off and UEFI boot with the ISO detached.
+            send(vm,'2')
+            time.sleep(1)
+            for c in 'bypasser persistence check':
+                send(vm,'spc' if c==' ' else c)
+            send(vm,'ctrl','s')
+            note_visible(vm,OUT/'notes-before.ppm','bypasser persistence check')
+            send(vm,'ctrl','bracket_right')
+            send(vm,'4')
+            send(vm,'y')
+            wait_screen(vm,OUT/'signed-out.ppm','ce1028',30,surface='151518')
+            power_off_signin(vm)
+        with machine(disk,False,secure) as vm:
+            if encrypted:
+                unlock(vm,key)
+            wait_screen(vm,OUT/'persistence-login.ppm','ce1028',180,surface='151518')
+            type_line(vm,password)
+            wait_screen(vm,OUT/'persistence-desktop.ppm','ce1028',40)
+            send(vm,'2')
+            note_visible(vm,OUT/'notes-after.ppm','bypasser persistence check')
+            print('Notes graphical save survived sign-out, power-off and UEFI boot.',flush=True)
+            send(vm,'ctrl','bracket_right')
             if os.environ.get('CHECK_UPDATE_MANAGER') == 'true':
                 if os.environ.get('CHECK_SESSION_TOOLS')=='true':
                     for tool in ('Task Manager','Resource Monitor','Event Viewer'):
                         send(vm,'ctrl','spc')
                         type_line(vm,tool.lower())
                         panel(vm,tool,45)
+                        if tool=='Task Manager':
+                            # The aggregate graphs should gain samples while the
+                            # same window remains open, without a Refresh key.
+                            send(vm,'a')
+                            panel(vm,tool,45)
+                            time.sleep(5)
+                            graph=OUT/'task-live.ppm'
+                            command(vm,'screendump',filename=str(graph))
+                            magic,size,maxval,pixels=graph.read_bytes().split(b'\n',3)
+                            w,h=map(int,size.split())
+                            assert magic==b'P6' and maxval==b'255'
+                            tw=1120 if w>1160 else w-32
+                            th=640 if h>680 else max(400,h-16)
+                            x=(w-tw)//2; y=(h-th)//2
+                            side=176 if tw>=850 else 0
+                            left=x+side+22; right=x+tw-22
+                            gh=48 if th>=560 else 24
+                            for i,color in enumerate((bytes.fromhex('69ccff'),bytes.fromhex('bd97ff'))):
+                                top=y+110+i*(th-120)//2+42
+                                count=sum(pixels[(row*w+col)*3:(row*w+col)*3+3]==color
+                                          for row in range(top,top+gh)
+                                          for col in range(left,right))
+                                if count<4:
+                                    raise RuntimeError(f'Task live graph {i} did not accumulate samples: {count}')
+                            send(vm,'p')
+                            panel(vm,tool,45)
                         send(vm,'esc')
                         wait_screen(vm,OUT/'tools-return.ppm','ce1028',15)
+                    # Device Manager properties are read-only; the QEMU PCI
+                    # inventory makes this deterministic and needs no hardware.
+                    send(vm,'ctrl','spc')
+                    type_line(vm,'device manager')
+                    panel(vm,'Device Manager',45)
+                    send(vm,'d')
+                    panel(vm,'Device properties',45)
+                    send(vm,'s')
+                    panel(vm,'Troubleshooting')
+                    send(vm,'esc')
+                    panel(vm,'Device properties')
+                    send(vm,'esc')
+                    panel(vm,'Device Manager')
+                    send(vm,'esc')
+                    wait_screen(vm,OUT/'tools-return.ppm','ce1028',15)
+                    send(vm,'ctrl','spc')
+                    type_line(vm,'services manager')
+                    panel(vm,'Services Manager',45)
+                    # Run the first cooperating session job, then confirm its
+                    # historical return appears in the real graphical details.
+                    send(vm,'g')
+                    panel(vm,'Run once')
+                    send(vm,'s')
+                    note_visible(vm,OUT/'service-completed.ppm','completed')
+                    send(vm,'esc')
+                    panel(vm,'Services Manager')
+                    send(vm,'d')
+                    panel(vm,'Service details')
+                    note_visible(vm,OUT/'service-last-return.ppm','returned')
+                    send(vm,'shift','dot')
+                    panel(vm,'Service details')
+                    send(vm,'esc')
+                    panel(vm,'Services Manager')
+                    send(vm,'esc')
+                    wait_screen(vm,OUT/'tools-return.ppm','ce1028',15)
                 send(vm,'ctrl','spc')
                 type_line(vm,'update manager')
                 panel(vm,'Update Manager',45)
@@ -337,6 +573,8 @@ def main():
             send(vm,'4')
             send(vm,'y')
             wait_screen(vm,OUT/'signed-out.ppm','ce1028',30,surface='151518')
+            if recovery_test:
+                power_off_signin(vm)
             if os.environ.get('BYPASSER_DUAL_ROOT')=='true':
                 type_line(vm,password)
                 wait_screen(vm,OUT/'owner.ppm','ce1028',40)
@@ -383,6 +621,8 @@ def main():
                 send(vm,'4')
                 send(vm,'y')
                 wait_screen(vm,OUT/'before-reset.ppm','ce1028',30,surface='151518')
+        if recovery_test:
+            recovery_roundtrip(disk,password,key if encrypted else None)
         if os.environ.get('CHECK_UPDATE_MANAGER')=='true':
             with machine(disk,False,secure) as vm:
                 if encrypted:

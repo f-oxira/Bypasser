@@ -36,6 +36,12 @@ static void software_page(void)
         return;
     }
     software_button(x+w-62,y+14,40,27,"X",false);
+    if (!strcmp(dialog[0],"manage") && !strcmp(dialog[1],"Tools: Device Manager"))
+        software_button(x+w-184,y+14,112,'d',"Devices",false);
+    if (!strcmp(dialog[0],"manage") && !strcmp(dialog[1],"Tools: Services Manager"))
+        software_button(x+w-184,y+14,112,'d',"Details",false);
+    if (!strcmp(dialog[0],"manage") && !strcmp(dialog[1],"Tools: Device properties") && dialog[2][0]=='@')
+        software_button(x+w-184,y+14,112,'g',"Access",false);
     if (!strcmp(dialog[0],"manage")) {
         if (!strncmp(dialog[1],"Tools: ",7)) {
             label(x+20,y+60,dialog[1]+7,2);
@@ -48,7 +54,7 @@ static void software_page(void)
             software_button(x+16,y+315,70,'<',"Prev",false);
             software_button(x+92,y+315,70,'>',"Next",false);
             software_button(x+168,y+315,96,'r',"Refresh",false);
-            if (*dialog[2]) software_button(x+270,y+315,166,'s',dialog[2],true);
+            if (*dialog[2]) software_button(x+270,y+315,166,'s',dialog[2]+(dialog[2][0]=='@'),true);
             return;
         }
         if (!strcmp(dialog[1],"Shield")) {
