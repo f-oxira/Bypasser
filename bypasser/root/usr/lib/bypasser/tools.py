@@ -853,7 +853,8 @@ def device_properties(root=Path('/'),channel=None):
                 'Class: '+device['class']+' / '+manager.device_class(device),
                 device['bus']+' vendor:device '+device['ids'],
                 'Driver: '+driver_label,
-                ('USB '+{'01':'audio','07':'printer','0e':'video'}[device['class'].removeprefix('0x')]+': '+('Allowed' if power[1] else 'Blocked')+' / '+status if power else 'Status: '+status)]
+                'Binding: '+status,
+                ('USB '+{'01':'audio','07':'printer','0e':'video'}[device['class'].removeprefix('0x')]+': '+('Allowed' if power[1] else 'Blocked') if power else 'Power: Read-only / unsupported')]
         if device.get('description'):
             rows.insert(2, 'Name: '+device['description'][:34])
         key = prompt('Device properties', rows, '@Troubleshoot' if power else 'Troubleshoot')
@@ -1025,7 +1026,7 @@ def gui(title,channel=None):
                 rows=['Startup check: '+('ready' if Path('/run/firewall-ready').is_file() else 'unknown'),
                       'Configured policy / not live rules']+manager.read(Path('/etc/firewall.nft')).splitlines()
             elif title=='Device Manager':
-                rows=['d: device properties  /  a: radio power']+[f'{k}: {v}' for k,v in manager.diagnostics().items()]+manager.report('Drivers')
+                rows=['d: device properties']+(['a: radio power / owner session'] if channel is not None else ['Radio power: owner session only'])+[f'{k}: {v}' for k,v in manager.diagnostics().items()]+manager.report('Drivers')
             elif title=='Disk Management':
                 rows=manager.report('Storage')
             elif title=='Driver Manager':

@@ -46,7 +46,10 @@ with patch.object(tools,'prompt',side_effect=['a','']) as display, \
      patch.object(tools,'radio_controls') as radios:
     tools.gui('Device Manager',object())
     radios.assert_called_once()
-    assert display.call_args_list[0].args[1][0]=='d: device properties  /  a: radio power'
+    assert display.call_args_list[0].args[1][:2]==['d: device properties','a: radio power / owner session']
+with patch.object(tools,'prompt',return_value='') as display:
+    tools.gui('Device Manager')
+    assert display.call_args.args[1][:2]==['d: device properties','Radio power: owner session only']
 
 print('Session controls, PID identity, Gmail policy and mock IPPS passed.')
 
