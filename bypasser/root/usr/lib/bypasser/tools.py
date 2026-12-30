@@ -828,7 +828,7 @@ def change_usb_interface(channel,device,root,state):
 
 
 def device_properties(root=Path('/'),channel=None):
-    """Per-device properties; owner-only USB audio/video authorization is optional."""
+    """Per-device properties; owner-only USB audio/video/printer authorization is optional."""
     index = 0
     selected = None
     while True:

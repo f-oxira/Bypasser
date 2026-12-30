@@ -40,6 +40,14 @@ with tempfile.TemporaryDirectory() as tmp:
         response.read.return_value=bytes.fromhex('0101000000000001')
         printing.request('printer.local',b'%PDF-test')
         assert connection.return_value.request.call_args.args[2].endswith(b'\x03%PDF-test')
+
+# Device Manager exposes its detail and radio actions in the main view.
+with patch.object(tools,'prompt',side_effect=['a','']) as display, \
+     patch.object(tools,'radio_controls') as radios:
+    tools.gui('Device Manager',object())
+    radios.assert_called_once()
+    assert display.call_args_list[0].args[1][0]=='d: device properties  /  a: radio power'
+
 print('Session controls, PID identity, Gmail policy and mock IPPS passed.')
 
 import vpn
@@ -538,8 +546,8 @@ with tempfile.TemporaryDirectory() as tmp:
     node.mkdir(parents=True)
     (parent/'idVendor').write_text('1234')
     (parent/'idProduct').write_text('5678')
-    (node/'bInterfaceClass').write_text('07\\n')
-    (node/'authorized').write_text('1\\n')
+    (node/'bInterfaceClass').write_text('07\n')
+    (node/'authorized').write_text('1\n')
     (parent.parent/'1-4:1.0').symlink_to(node)
     item=tools.manager.device_inventory(root)[0]
     state=tools.usb_interface_state(item,root)
@@ -548,17 +556,17 @@ with tempfile.TemporaryDirectory() as tmp:
         def __init__(self): self.packet=b''
         def sendall(self,packet):
             self.packet=packet
-            (node/'authorized').write_text(str(packet[2])+'\\n')
-        def recv(self,n): return b'\\0'
+            (node/'authorized').write_text(str(packet[2])+'\n')
+        def recv(self,n): return b'\0'
     channel=PrinterChannel()
     with patch.object(tools,'prompt',side_effect=['g','s','']) as display:
         tools.device_properties(root,channel)
     assert 'USB printer: Allowed' in display.call_args_list[0].args[1][-1]
     assert 'printer device may disconnect' in display.call_args_list[1].args[1][2]
-    assert channel.packet[:3]==b'\\0l\\0'
+    assert channel.packet[:3]==b'\0l\0'
     assert tools.usb_interface_state(item,root)==(state[0],0)
 
-print('Owner USB audio scope, warnings, packet and state readback passed.')
+print('Owner USB audio/video/printer scope, warnings, packet and state readback passed.')
 
 with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
     (tools.BASE/'interval1').write_text('60')
