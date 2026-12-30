@@ -1,5 +1,7 @@
 name: Bypasser live ISO
 on:
+  push:
+    branches: [work/disk-management-inventory]
   workflow_dispatch:
     inputs:
       dual_root_test:
