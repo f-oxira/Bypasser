@@ -340,6 +340,26 @@ def swap_devices(root):
         return None
 
 
+def partition_extent(part):
+    """Return validated Linux sysfs geometry in 512-byte sectors.
+
+    This is display metadata only. It is not a partition-table parser and
+    must never be used as authority for a write or resize operation.
+    """
+    number=read(part/'partition')
+    start=read(part/'start')
+    size=read(part/'size')
+    if (not number.isascii() or not number.isdecimal() or int(number)<1
+            or not start.isascii() or not start.isdecimal()
+            or not size.isascii() or not size.isdecimal() or int(size)<1):
+        return None
+    start=int(start)
+    size=int(size)
+    if start<1 or start+size-1>2**63-1:
+        return None
+    return {'number':int(number),'start':start,'size':size,'end':start+size-1}
+
+
 def block_observations(part, mounts, swaps=None):
     """Report observed flags, not whether a block device is safe to change."""
     number=read(part/'dev')
@@ -364,7 +384,8 @@ def report(page, root=Path('/'), home=None):
         return hardware(root)
     if page == 'Storage':
         rows = ['Installed system' if installed else 'Live session / changes are temporary',
-                'Snapshots are not safe-to-format checks.']
+                'Read-only inventory; no partition writes.',
+                'Resize: unavailable until offline safety checks exist.']
         mounts=mount_devices(root)
         swaps=swap_devices(root)
         for label, path in [('System', root), ('Home', home)]:
@@ -380,16 +401,20 @@ def report(page, root=Path('/'), home=None):
                     flags.append('removable')
                 rows.append(f'{disk.name}   /   {int(sectors)/2**21:.1f} GiB ' + ', '.join(flags))
                 rows.extend(block_observations(disk,mounts,swaps))
-                for part in sorted(disk.glob('*/partition')):
-                    size = read(part.parent/'size')
-                    if not size.isdecimal():
+                for marker in sorted(disk.glob('*/partition')):
+                    part=marker.parent
+                    extent=partition_extent(part)
+                    if extent is None:
+                        rows.append(f'  {part.name}: geometry unavailable')
                         continue
                     suffix = ''
-                    for holder in (part.parent/'holders').glob('dm-*'):
+                    for holder in (part/'holders').glob('dm-*'):
                         if read(holder/'dm/uuid').startswith('CRYPT-LUKS'):
                             suffix = ' / LUKS open'
-                    rows.append(f'  {part.parent.name}   {int(size)/2048:.0f} MiB{suffix}')
-                    rows.extend(block_observations(part.parent,mounts,swaps))
+                    rows.append(
+                        f"  {part.name}   {extent['size']/2048:.0f} MiB"
+                        f" / start {extent['start']} / end {extent['end']}{suffix}")
+                    rows.extend(block_observations(part,mounts,swaps))
         return rows
     if page == 'Drivers':
         rows = ['Kernel   /   ' + platform.release()[:26]]
