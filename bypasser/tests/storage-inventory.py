@@ -41,9 +41,9 @@ with tempfile.TemporaryDirectory() as tmp:
     (root/'sys/block/vda/vda1').mkdir(parents=True)
     (root/'proc/self').mkdir(parents=True)
     (root/'proc/swaps').write_text(
-        'Filename Type Size Used Priority\\n')
+        'Filename Type Size Used Priority\n')
     (root/'proc/self/mountinfo').write_text(
-        '30 21 0:1 / / rw - rootfs rootfs rw\\n')
+        '30 21 0:1 / / rw - rootfs rootfs rw\n')
     disk=root/'sys/block/vda'
     (disk/'size').write_text(str(16*1024**3//512))
     (disk/'ro').write_text('0')
@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory() as tmp:
         (part/key).write_text(value)
     (part/'holders').mkdir()
     rows=manager.report('Storage',root,home)
-    joined='\\n'.join(rows)
+    joined='\n'.join(rows)
     assert 'Read-only inventory; no partition writes.' in joined
     assert 'Resize: unavailable' in joined
     assert 'vda1' in joined and 'start 2048' in joined
@@ -67,17 +67,17 @@ print('Storage report partition geometry integration passed.')
 
 
 # Parse only the explicitly supported util-linux blkid export fields.
-assert manager.parse_blkid_export('PTTYPE=gpt\\n') == {'PTTYPE':'gpt'}
-assert manager.parse_blkid_export('TYPE=ext4\\nUSAGE=filesystem\\n') == {
+assert manager.parse_blkid_export('PTTYPE=gpt\n') == {'PTTYPE':'gpt'}
+assert manager.parse_blkid_export('TYPE=ext4\nUSAGE=filesystem\n') == {
     'TYPE':'ext4','USAGE':'filesystem'}
-for output in ('TYPE=ext4\\nTYPE=xfs\\n', 'LABEL=private\\n',
-               'TYPE=bad value\\n', 'not-export-data', 'TYPE=ext4\\n' + 'X'*4096):
+for output in ('TYPE=ext4\nTYPE=xfs\n', 'LABEL=private\n',
+               'TYPE=bad value\n', 'not-export-data', 'TYPE=ext4\n' + 'X'*4096):
     assert manager.parse_blkid_export(output) is None
 # A synthetic sysfs entry without a matching real block node is never probed.
 with tempfile.TemporaryDirectory() as tmp:
     root=Path(tmp)
-    (root/'sys/block/vda').mkdir(parents=True)
-    (root/'sys/block/vda/dev').write_text('254:0')
+    (root/'sys/class/block/vda').mkdir(parents=True)
+    (root/'sys/class/block/vda/dev').write_text('254:0')
     assert manager.probe_block_metadata('vda',root) is None
     assert manager.probe_block_metadata('../vda',root) is None
 print('Read-only block metadata parser checks passed.')

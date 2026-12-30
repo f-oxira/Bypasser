@@ -385,7 +385,7 @@ def probe_block_metadata(name, root=Path('/'), executable=Path('/usr/sbin/blkid'
     """
     if not re.fullmatch(r'[a-zA-Z0-9]+', name):
         return None
-    sysfs = root/'sys/block'/name
+    sysfs = root/'sys/class/block'/name
     number = read(sysfs/'dev')
     if not re.fullmatch(r'[0-9]+:[0-9]+', number):
         return None
