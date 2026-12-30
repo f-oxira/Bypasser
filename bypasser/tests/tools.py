@@ -40,6 +40,17 @@ with tempfile.TemporaryDirectory() as tmp:
         response.read.return_value=bytes.fromhex('0101000000000001')
         printing.request('printer.local',b'%PDF-test')
         assert connection.return_value.request.call_args.args[2].endswith(b'\x03%PDF-test')
+
+# Device Manager exposes its detail and radio actions in the main view.
+with patch.object(tools,'prompt',side_effect=['a','']) as display, \
+     patch.object(tools,'radio_controls') as radios:
+    tools.gui('Device Manager',object())
+    radios.assert_called_once()
+    assert display.call_args_list[0].args[1][:2]==['d: device properties','a: radio power / owner session']
+with patch.object(tools,'prompt',return_value='') as display:
+    tools.gui('Device Manager')
+    assert display.call_args.args[1][:2]==['d: device properties','Radio power: owner session only']
+
 print('Session controls, PID identity, Gmail policy and mock IPPS passed.')
 
 import vpn
@@ -329,6 +340,8 @@ with tempfile.TemporaryDirectory() as tmp:
     usb.symlink_to(parent/'1-2:1.0')
     (parent/'idVendor').write_text('1d6b\n')
     (parent/'idProduct').write_text('0002\n')
+    (parent/'manufacturer').write_text('Example\nVendor')
+    (parent/'product').write_text('USB\tCamera\x1bModel')
     (pci/'class').write_text('0x030000\n')
     (pci/'vendor').write_text('0x8086\n')
     (pci/'device').write_text('0x1234\n')
@@ -340,11 +353,13 @@ with tempfile.TemporaryDirectory() as tmp:
     driver.mkdir(parents=True)
     (pci/'driver').symlink_to(driver)
     found=tools.manager.device_inventory(root)
-    assert found==[{'bus':'PCI','address':'0000:00:02.0','class':'0x030000','driver':'i915','binding':'bound','ids':'8086:1234'},
-                   {'bus':'USB','address':'1-2:1.0','class':'03','driver':'','binding':'unbound','ids':'1d6b:0002','_identity':(usb.stat().st_dev,usb.stat().st_ino)}]
+    assert found==[{'bus':'PCI','address':'0000:00:02.0','class':'0x030000','driver':'i915','binding':'bound','ids':'8086:1234','description':''},
+                   {'bus':'USB','address':'1-2:1.0','class':'03','driver':'','binding':'unbound','ids':'1d6b:0002',
+                    'description':'Example Vendor USB Camera Model','_identity':(usb.stat().st_dev,usb.stat().st_ino)}]
     assert 'secret-serial' not in str(found)
     assert tools.manager.device_class(found[0])=='Display'
     assert tools.manager.device_class(found[1])=='HID'
+    assert tools.manager.device_class({'bus':'USB','class':'07'})=='Printer'
     assert tools.manager.device_class({'bus':'USB','class':'ff'})=='Other / unknown'
     (parent/'idProduct').write_text('invalid-value')
     assert tools.manager.device_inventory(root)[1]['ids']=='1d6b:????'
@@ -361,6 +376,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for bus,code,expected in [('PCI','0x020000','network settings'),
                               ('PCI','0x030000','display connection'),
                               ('USB','03','input settings'),
+                              ('USB','07','printer queue'),
                               ('USB','08','removable storage'),
                               ('USB','0e','camera permissions'),
                               ('USB','e0','network settings'),
@@ -376,10 +392,11 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'intentionally unbound' in str(display.call_args_list[2].args[1])
     assert 'PCI / 0000:00:02.0' in display.call_args_list[4].args[1][0]
     assert 'Class: 0x030000 / Display' in display.call_args_list[4].args[1]
+    assert 'Name: Example Vendor USB Camera Model' in display.call_args_list[1].args[1]
     (pci/'driver').unlink()
     (pci/'driver').symlink_to(root/'drivers/gone')
     (usb/'bInterfaceClass').unlink()
-    assert tools.manager.device_inventory(root)==[{'bus':'PCI','address':'0000:00:02.0','class':'0x030000','driver':'','binding':'unknown','ids':'8086:1234'}]
+    assert tools.manager.device_inventory(root)==[{'bus':'PCI','address':'0000:00:02.0','class':'0x030000','driver':'','binding':'unknown','ids':'8086:1234','description':''}]
     with patch.object(tools,'prompt',side_effect=['s','','']) as display:
         tools.device_properties(root)
     assert 'Status: Unknown / refresh' in display.call_args_list[0].args[1]
@@ -522,7 +539,37 @@ with tempfile.TemporaryDirectory() as tmp:
     with patch.object(tools,'prompt',return_value='') as display:
         tools.device_properties(root,channel)
     assert display.call_args.args[2]=='Troubleshoot'
-print('Owner USB audio scope, warnings, packet and state readback passed.')
+
+# USB printer interfaces have a distinct owner-gated opcode. HID and storage
+# remain read-only and cannot be changed through this interface.
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    parent=root/'sys/bus/usb/devices/1-4'
+    node=parent/'1-4:1.0'
+    node.mkdir(parents=True)
+    (parent/'idVendor').write_text('1234')
+    (parent/'idProduct').write_text('5678')
+    (node/'bInterfaceClass').write_text('07\n')
+    (node/'authorized').write_text('1\n')
+    (parent.parent/'1-4:1.0').symlink_to(node)
+    item=tools.manager.device_inventory(root)[0]
+    state=tools.usb_interface_state(item,root)
+    assert state==(node.stat().st_ino,1)
+    class PrinterChannel:
+        def __init__(self): self.packet=b''
+        def sendall(self,packet):
+            self.packet=packet
+            (node/'authorized').write_text(str(packet[2])+'\n')
+        def recv(self,n): return b'\0'
+    channel=PrinterChannel()
+    with patch.object(tools,'prompt',side_effect=['g','s','']) as display:
+        tools.device_properties(root,channel)
+    assert 'USB printer: Allowed' in display.call_args_list[0].args[1][-1]
+    assert 'printer device may disconnect' in display.call_args_list[1].args[1][2]
+    assert channel.packet[:3]==b'\0l\0'
+    assert tools.usb_interface_state(item,root)==(state[0],0)
+
+print('Owner USB audio/video/printer scope, warnings, packet and state readback passed.')
 
 with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
     (tools.BASE/'interval1').write_text('60')

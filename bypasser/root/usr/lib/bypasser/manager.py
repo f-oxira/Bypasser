@@ -197,8 +197,22 @@ def device_inventory(root=Path('/')):
                     continue
             except OSError:
                 continue
+            description = ''
+            if bus == 'usb':
+                # USB descriptors are useful for identifying peripherals. Keep
+                # them printable and bounded; never read or expose serials.
+                labels = []
+                for field in ('manufacturer', 'product'):
+                    value = read(parent/field)
+                    value = ' '.join(''.join(
+                        char if char.isascii() and char.isprintable() else ' '
+                        for char in value).split())[:34]
+                    if value and value not in labels:
+                        labels.append(value)
+                description = ' '.join(labels)[:34]
             row = {'bus': bus.upper(), 'address': node.name, 'class': code,
-                   'driver': binding, 'binding': state, 'ids': ':'.join(ids)}
+                   'driver': binding, 'binding': state, 'ids': ':'.join(ids),
+                   'description': description}
             if bus == 'usb':
                 row['_identity'] = identity  # internal only; never exported
             entries.append(row)
@@ -214,8 +228,9 @@ def device_class(device):
     labels = {('PCI','01'):'Storage', ('PCI','02'):'Network',
               ('PCI','03'):'Display', ('PCI','04'):'Multimedia',
               ('PCI','0c'):'Serial bus', ('USB','01'):'Audio',
-              ('USB','03'):'HID', ('USB','08'):'Storage',
-              ('USB','0e'):'Video', ('USB','e0'):'Wireless'}
+              ('USB','03'):'HID', ('USB','07'):'Printer',
+              ('USB','08'):'Storage', ('USB','0e'):'Video',
+              ('USB','e0'):'Wireless'}
     return labels.get((bus,group),'Other / unknown')
 
 
@@ -232,6 +247,7 @@ def device_advice(device):
         ('PCI', '04'): 'Check media settings and device access.',
         ('USB', '01'): 'Check sound settings and input access.',
         ('USB', '03'): 'Check input settings and connections.',
+        ('USB', '07'): 'Check printer queue and connection.',
         ('USB', '08'): 'Safely reconnect removable storage.',
         ('USB', '0e'): 'Check camera permissions and connection.',
         ('USB', 'e0'): 'Check network settings and radio power.',

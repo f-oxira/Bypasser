@@ -774,9 +774,9 @@ def service_details(index):
 
 
 def usb_interface_state(device,root):
-    """Audio/video interface authorization is a snapshot, not physical power."""
+    """Selected USB interface authorization is a snapshot, not physical power."""
     kind=device.get('class','').removeprefix('0x')
-    if device.get('bus')!='USB' or kind not in ('01','0e'):
+    if device.get('bus')!='USB' or kind not in ('01','07','0e'):
         return None
     address=device.get('address','')
     if len(address)>40 or not re.fullmatch(r'[0-9]+-[0-9]+(?:\.[0-9]+)*:[0-9]+\.[0-9]+',address):
@@ -806,15 +806,16 @@ def change_usb_interface(channel,device,root,state):
     target=1-authorized
     action='Allow' if target else 'Block'
     kind=device['class'].removeprefix('0x')
-    if kind not in ('01','0e'):
+    if kind not in ('01','07','0e'):
         return
-    label='audio' if kind=='01' else 'video'
+    label={'01':'audio','07':'printer','0e':'video'}[kind]
+    opcode={'01':'j','07':'l','0e':'k'}[kind]
     if prompt('Confirm change',[device['address'],
               'Allow or block this '+label+' interface.',
-              'Audio or camera use may be interrupted.',
+              'The '+label+' device may disconnect.',
               'Allowing may require driver rescan.'],action)!='s':
         return
-    packet=(bytes((0,ord('j' if kind=='01' else 'k'),target))+inode.to_bytes(8,'big')+
+    packet=(bytes((0,ord(opcode),target))+inode.to_bytes(8,'big')+
             device['address'].encode('ascii')+b'\0')
     try:
         channel.sendall(packet)
@@ -827,7 +828,7 @@ def change_usb_interface(channel,device,root,state):
 
 
 def device_properties(root=Path('/'),channel=None):
-    """Per-device properties; owner-only USB audio/video authorization is optional."""
+    """Per-device properties; owner-only USB audio/video/printer authorization is optional."""
     index = 0
     selected = None
     while True:
@@ -852,7 +853,10 @@ def device_properties(root=Path('/'),channel=None):
                 'Class: '+device['class']+' / '+manager.device_class(device),
                 device['bus']+' vendor:device '+device['ids'],
                 'Driver: '+driver_label,
-                ('USB '+('audio' if device['class'].removeprefix('0x')=='01' else 'video')+': '+('Allowed' if power[1] else 'Blocked')+' / '+status if power else 'Status: '+status)]
+                'Binding: '+status,
+                ('USB '+{'01':'audio','07':'printer','0e':'video'}[device['class'].removeprefix('0x')]+': '+('Allowed' if power[1] else 'Blocked') if power else 'Power: Read-only / unsupported')]
+        if device.get('description'):
+            rows.insert(2, 'Name: '+device['description'][:34])
         key = prompt('Device properties', rows, '@Troubleshoot' if power else 'Troubleshoot')
         if not key:
             return
@@ -1022,7 +1026,7 @@ def gui(title,channel=None):
                 rows=['Startup check: '+('ready' if Path('/run/firewall-ready').is_file() else 'unknown'),
                       'Configured policy / not live rules']+manager.read(Path('/etc/firewall.nft')).splitlines()
             elif title=='Device Manager':
-                rows=[f'{k}: {v}' for k,v in manager.diagnostics().items()]+manager.report('Drivers')
+                rows=['d: device properties']+(['a: radio power / owner session'] if channel is not None else ['Radio power: owner session only'])+[f'{k}: {v}' for k,v in manager.diagnostics().items()]+manager.report('Drivers')
             elif title=='Disk Management':
                 rows=manager.report('Storage')
             elif title=='Driver Manager':
