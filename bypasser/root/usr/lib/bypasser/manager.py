@@ -448,8 +448,7 @@ def report(page, root=Path('/'), home=None):
                     flags.append('removable')
                 rows.append(f'{disk.name}   /   {int(sectors)/2**21:.1f} GiB ' + ', '.join(flags))
                 metadata = probe_block_metadata(disk.name, root)
-                if metadata:
-                    rows.append('  Partition table: ' + metadata.get('PTTYPE', 'Unknown'))
+                rows.append('  Partition table: ' + (metadata or {}).get('PTTYPE', 'Unknown'))
                 rows.extend(block_observations(disk,mounts,swaps))
                 for marker in sorted(disk.glob('*/partition')):
                     part=marker.parent
@@ -466,8 +465,7 @@ def report(page, root=Path('/'), home=None):
                         f" / start {extent['start']} / end {extent['end']}{suffix}")
                     rows.extend(block_observations(part,mounts,swaps))
                     part_metadata = probe_block_metadata(part.name, root)
-                    if part_metadata:
-                        rows.append('  Filesystem: ' + part_metadata.get('TYPE', 'Unknown'))
+                    rows.append('  Filesystem: ' + (part_metadata or {}).get('TYPE', 'Unknown'))
         return rows
     if page == 'Drivers':
         rows = ['Kernel   /   ' + platform.release()[:26]]

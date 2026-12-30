@@ -2,6 +2,10 @@
 from pathlib import Path
 import sys
 import tempfile
+import os
+import stat
+from types import SimpleNamespace
+from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'root/usr/lib/bypasser'))
 import manager
 
@@ -63,6 +67,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'Resize: unavailable' in joined
     assert 'vda1' in joined and 'start 2048' in joined
     assert 'end '+str(2048+15*1024**3//512-1) in joined
+    assert 'Partition table: Unknown' in joined
+    assert 'Filesystem: Unknown' in joined
 print('Storage report partition geometry integration passed.')
 
 
@@ -81,3 +87,31 @@ with tempfile.TemporaryDirectory() as tmp:
     assert manager.probe_block_metadata('vda',root) is None
     assert manager.probe_block_metadata('../vda',root) is None
 print('Read-only block metadata parser checks passed.')
+
+
+# The probe requests only non-identifying fields and uses bounded execution.
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    sysfs=root/'sys/class/block/vda'
+    sysfs.mkdir(parents=True)
+    (sysfs/'dev').write_text('254:0')
+    (root/'dev').mkdir()
+    node=root/'dev/vda'
+    node.touch()
+    real_stat=Path.stat
+    def fake_stat(path, *args, **kwargs):
+        if path == node:
+            return SimpleNamespace(st_mode=stat.S_IFBLK, st_rdev=os.makedev(254,0))
+        return real_stat(path, *args, **kwargs)
+    completed=SimpleNamespace(returncode=0,stdout='TYPE=ext4\\nUSAGE=filesystem\\n')
+    with patch.object(Path,'stat',fake_stat), patch.object(manager.subprocess,'run',return_value=completed) as run:
+        assert manager.probe_block_metadata('vda',root)=={'TYPE':'ext4','USAGE':'filesystem'}
+        args,kwargs=run.call_args
+        assert args[0] == ['/usr/sbin/blkid','-p','-o','export','-s','TYPE','-s','USAGE','-s','PTTYPE','--',str(node)]
+        assert kwargs['timeout']==3 and kwargs['check'] is False
+    # A changed major/minor number blocks the probe entirely.
+    (sysfs/'dev').write_text('254:1')
+    with patch.object(Path,'stat',fake_stat), patch.object(manager.subprocess,'run') as run:
+        assert manager.probe_block_metadata('vda',root) is None
+        run.assert_not_called()
+print('Read-only block probe invocation checks passed.')
