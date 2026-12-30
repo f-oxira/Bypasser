@@ -853,6 +853,8 @@ def device_properties(root=Path('/'),channel=None):
                 device['bus']+' vendor:device '+device['ids'],
                 'Driver: '+driver_label,
                 ('USB '+('audio' if device['class'].removeprefix('0x')=='01' else 'video')+': '+('Allowed' if power[1] else 'Blocked')+' / '+status if power else 'Status: '+status)]
+        if device.get('description'):
+            rows.insert(2, 'Name: '+device['description'][:34])
         key = prompt('Device properties', rows, '@Troubleshoot' if power else 'Troubleshoot')
         if not key:
             return

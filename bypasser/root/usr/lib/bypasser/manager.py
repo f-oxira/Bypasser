@@ -197,8 +197,22 @@ def device_inventory(root=Path('/')):
                     continue
             except OSError:
                 continue
+            description = ''
+            if bus == 'usb':
+                # USB descriptors are useful for identifying peripherals. Keep
+                # them printable and bounded; never read or expose serials.
+                labels = []
+                for field in ('manufacturer', 'product'):
+                    value = read(parent/field)
+                    value = ' '.join(''.join(
+                        char if char.isascii() and char.isprintable() else ' '
+                        for char in value).split())[:34]
+                    if value and value not in labels:
+                        labels.append(value)
+                description = ' '.join(labels)[:34]
             row = {'bus': bus.upper(), 'address': node.name, 'class': code,
-                   'driver': binding, 'binding': state, 'ids': ':'.join(ids)}
+                   'driver': binding, 'binding': state, 'ids': ':'.join(ids),
+                   'description': description}
             if bus == 'usb':
                 row['_identity'] = identity  # internal only; never exported
             entries.append(row)

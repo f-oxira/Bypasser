@@ -329,6 +329,8 @@ with tempfile.TemporaryDirectory() as tmp:
     usb.symlink_to(parent/'1-2:1.0')
     (parent/'idVendor').write_text('1d6b\n')
     (parent/'idProduct').write_text('0002\n')
+    (parent/'manufacturer').write_text('Example\nVendor')
+    (parent/'product').write_text('USB\tCamera\x1bModel')
     (pci/'class').write_text('0x030000\n')
     (pci/'vendor').write_text('0x8086\n')
     (pci/'device').write_text('0x1234\n')
@@ -340,8 +342,9 @@ with tempfile.TemporaryDirectory() as tmp:
     driver.mkdir(parents=True)
     (pci/'driver').symlink_to(driver)
     found=tools.manager.device_inventory(root)
-    assert found==[{'bus':'PCI','address':'0000:00:02.0','class':'0x030000','driver':'i915','binding':'bound','ids':'8086:1234'},
-                   {'bus':'USB','address':'1-2:1.0','class':'03','driver':'','binding':'unbound','ids':'1d6b:0002','_identity':(usb.stat().st_dev,usb.stat().st_ino)}]
+    assert found==[{'bus':'PCI','address':'0000:00:02.0','class':'0x030000','driver':'i915','binding':'bound','ids':'8086:1234','description':''},
+                   {'bus':'USB','address':'1-2:1.0','class':'03','driver':'','binding':'unbound','ids':'1d6b:0002',
+                    'description':'Example Vendor USB Camera Model','_identity':(usb.stat().st_dev,usb.stat().st_ino)}]
     assert 'secret-serial' not in str(found)
     assert tools.manager.device_class(found[0])=='Display'
     assert tools.manager.device_class(found[1])=='HID'
@@ -376,10 +379,11 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'intentionally unbound' in str(display.call_args_list[2].args[1])
     assert 'PCI / 0000:00:02.0' in display.call_args_list[4].args[1][0]
     assert 'Class: 0x030000 / Display' in display.call_args_list[4].args[1]
+    assert 'Name: Example Vendor USB Camera Model' in display.call_args_list[1].args[1]
     (pci/'driver').unlink()
     (pci/'driver').symlink_to(root/'drivers/gone')
     (usb/'bInterfaceClass').unlink()
-    assert tools.manager.device_inventory(root)==[{'bus':'PCI','address':'0000:00:02.0','class':'0x030000','driver':'','binding':'unknown','ids':'8086:1234'}]
+    assert tools.manager.device_inventory(root)==[{'bus':'PCI','address':'0000:00:02.0','class':'0x030000','driver':'','binding':'unknown','ids':'8086:1234','description':''}]
     with patch.object(tools,'prompt',side_effect=['s','','']) as display:
         tools.device_properties(root)
     assert 'Status: Unknown / refresh' in display.call_args_list[0].args[1]
