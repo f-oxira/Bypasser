@@ -4,7 +4,7 @@ This is a handoff for Claude. The owner wants help with the **most time-consumin
 
 ## Current state
 
-- Snapshot: branch `arena/74284df5-bypasser`, commit `f1218b4`. The checklist is in the shared Drive as `Fixed-60.txt`; repository backlog is [BACKLOG.md](BACKLOG.md).
+- Snapshot: branch `arena/74284df5-bypasser`, commit `f1218b4`. The fixed checklist is in [FIXED-60.md](FIXED-60.md) and the shared Drive as `Fixed-60.txt`; repository backlog is [BACKLOG.md](BACKLOG.md).
 - Only **#11 Task Manager metrics/graphs** and **#52 development ISO checksums/instructions** have been counted complete: **2/60**. Physical verification is **0/10**. Several other items have partial implementations and VM coverage; don't reset or double-count that progress.
 - Bypasser 0.2.1 is experimental. An unsigned development image, checksum, fixture signature or passing VM test is not a production release, hardware qualification, independent audit or legal approval.
 - Recent evidence: [full ISO and graphical install on fab1b00](https://github.com/f-oxira/Bypasser/actions/runs/52790635040) and [checks on f1218b4](https://github.com/f-oxira/Bypasser/actions/runs/52798974155) passed. The install run exercises Services Manager's Run once and last-return display. Event Viewer improvements in `f1218b4` are partial #27, not a comprehensive logging solution.
