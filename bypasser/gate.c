@@ -224,7 +224,8 @@ static bool usb_interface_name(const char *s)
 static unsigned char usb_interface_request(const char *message,size_t length)
 {
     // NUL, opcode, target, 8-byte inode, NUL-terminated interface name.
-    if (length<15 || length>52 || message[0] || (message[1]!='k' && message[1]!='j') ||
+    if (length<15 || length>52 || message[0] ||
+        (message[1]!='k' && message[1]!='j' && message[1]!='l') ||
         (message[2]!=0 && message[2]!=1) || message[length-1] ||
         strlen(message+11)!=length-12 || !usb_interface_name(message+11)) return 1;
     uint64_t inode=0;
@@ -243,7 +244,8 @@ static unsigned char usb_interface_request(const char *message,size_t length)
     int fd=openat(dir,"bInterfaceClass",O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
     ssize_t n=fd<0?-1:read(fd,klass,sizeof klass-1);
     if (fd>=0) close(fd);
-    if (n<=0 || strcmp(klass,message[1]=='k'?"0e\n":"01\n")) goto video_done;
+    const char *expected=message[1]=='k'?"0e\n":message[1]=='j'?"01\n":"07\n";
+    if (n<=0 || strcmp(klass,expected)) goto video_done;
     fd=openat(dir,"authorized",O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
     n=fd<0?-1:read(fd,state,sizeof state-1);
     if (fd>=0) close(fd);

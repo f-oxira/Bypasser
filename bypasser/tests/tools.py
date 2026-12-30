@@ -348,6 +348,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'secret-serial' not in str(found)
     assert tools.manager.device_class(found[0])=='Display'
     assert tools.manager.device_class(found[1])=='HID'
+    assert tools.manager.device_class({'bus':'USB','class':'07'})=='Printer'
     assert tools.manager.device_class({'bus':'USB','class':'ff'})=='Other / unknown'
     (parent/'idProduct').write_text('invalid-value')
     assert tools.manager.device_inventory(root)[1]['ids']=='1d6b:????'
@@ -364,6 +365,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for bus,code,expected in [('PCI','0x020000','network settings'),
                               ('PCI','0x030000','display connection'),
                               ('USB','03','input settings'),
+                              ('USB','07','printer queue'),
                               ('USB','08','removable storage'),
                               ('USB','0e','camera permissions'),
                               ('USB','e0','network settings'),
@@ -526,6 +528,36 @@ with tempfile.TemporaryDirectory() as tmp:
     with patch.object(tools,'prompt',return_value='') as display:
         tools.device_properties(root,channel)
     assert display.call_args.args[2]=='Troubleshoot'
+
+# USB printer interfaces have a distinct owner-gated opcode. HID and storage
+# remain read-only and cannot be changed through this interface.
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    parent=root/'sys/bus/usb/devices/1-4'
+    node=parent/'1-4:1.0'
+    node.mkdir(parents=True)
+    (parent/'idVendor').write_text('1234')
+    (parent/'idProduct').write_text('5678')
+    (node/'bInterfaceClass').write_text('07\\n')
+    (node/'authorized').write_text('1\\n')
+    (parent.parent/'1-4:1.0').symlink_to(node)
+    item=tools.manager.device_inventory(root)[0]
+    state=tools.usb_interface_state(item,root)
+    assert state==(node.stat().st_ino,1)
+    class PrinterChannel:
+        def __init__(self): self.packet=b''
+        def sendall(self,packet):
+            self.packet=packet
+            (node/'authorized').write_text(str(packet[2])+'\\n')
+        def recv(self,n): return b'\\0'
+    channel=PrinterChannel()
+    with patch.object(tools,'prompt',side_effect=['g','s','']) as display:
+        tools.device_properties(root,channel)
+    assert 'USB printer: Allowed' in display.call_args_list[0].args[1][-1]
+    assert 'printer device may disconnect' in display.call_args_list[1].args[1][2]
+    assert channel.packet[:3]==b'\\0l\\0'
+    assert tools.usb_interface_state(item,root)==(state[0],0)
+
 print('Owner USB audio scope, warnings, packet and state readback passed.')
 
 with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
