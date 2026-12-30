@@ -30,3 +30,37 @@ for values in (
             (part/key).write_text(value)
         assert manager.partition_extent(part) is None
 print('Read-only partition geometry validation passed.')
+
+# Exercise the Storage report against a synthetic sysfs/proc tree. No real
+# block devices are opened and the test cannot issue storage commands.
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)/'root'
+    home=Path(tmp)/'home'
+    home.mkdir()
+    (root/'etc').mkdir(parents=True)
+    (root/'sys/block/vda/vda1').mkdir(parents=True)
+    (root/'proc/self').mkdir(parents=True)
+    (root/'proc/swaps').write_text(
+        'Filename Type Size Used Priority\\n')
+    (root/'proc/self/mountinfo').write_text(
+        '30 21 0:1 / / rw - rootfs rootfs rw\\n')
+    disk=root/'sys/block/vda'
+    (disk/'size').write_text(str(16*1024**3//512))
+    (disk/'ro').write_text('0')
+    (disk/'removable').write_text('0')
+    (disk/'dev').write_text('254:0')
+    (disk/'holders').mkdir()
+    part=disk/'vda1'
+    for key,value in {
+        'partition':'1','start':'2048','size':str(15*1024**3//512),
+        'dev':'254:1','ro':'0'
+    }.items():
+        (part/key).write_text(value)
+    (part/'holders').mkdir()
+    rows=manager.report('Storage',root,home)
+    joined='\\n'.join(rows)
+    assert 'Read-only inventory; no partition writes.' in joined
+    assert 'Resize: unavailable' in joined
+    assert 'vda1' in joined and 'start 2048' in joined
+    assert 'end '+str(2048+15*1024**3//512-1) in joined
+print('Storage report partition geometry integration passed.')
