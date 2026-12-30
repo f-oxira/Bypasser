@@ -646,6 +646,32 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):
         pass
 print('Per-session job overlap, retry and lock safety passed.')
 
+# Read only bounded, labelled regular-file tails, even when a path names a
+# symlink or FIFO. Ordering is newest within each source, not across sources.
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    first,second=root/'events',root/'syslog'
+    first.write_bytes(b'older\nnewer\x1b[31m\n')
+    second.write_text('system\n')
+    link=root/'link'
+    link.symlink_to(first)
+    fifo=root/'fifo'
+    os.mkfifo(fifo)
+    assert tools.event_rows('',[first,link,fifo,second])==[
+        'events: newer?[31m','events: older','syslog: system']
+    assert tools.event_rows('NEWER',[first])==['events: newer?[31m']
+    first.write_bytes(b'x'*131072+b'\ncomplete\n')
+    assert tools.event_rows('',[first])==['events: complete']
+    first.write_bytes(b'x\n'+b'complete\n'+b'y'*131062+b'\n')
+    assert tools.event_rows('complete',[first])==['events: complete']
+    first.write_text('z'*600+'\n')
+    row=tools.event_rows('',[first])[0]
+    assert row=='events: '+'z'*512+'…'
+    first.write_text('entry\n'*2100)
+    assert len(tools.event_rows('',[first]))==2000
+    assert tools.event_rows('',[link,fifo])==['No matching readable events']
+print('Event tails are bounded, labelled and skip unsafe or incomplete inputs.')
+
 # Last return is a bounded historical observation, not a success or health
 # claim; an overlapping attempt must not replace the currently running result.
 with tempfile.TemporaryDirectory() as tmp, patch.object(tools,'BASE',Path(tmp)):

@@ -154,17 +154,36 @@ def valid_interval(value):
     return value.isascii() and value.isdecimal() and len(value)<=5 and 5<=int(value)<=10080
 
 
-def event_rows(query):
+def event_rows(query, paths=None):
+    """Bounded, best-effort tails, grouped by source rather than global time."""
     lines=[]
-    for path in (BASE/'events',BASE/'events.old',Path('/var/log/messages'),Path('/var/log/syslog')):
+    if paths is None:
+        paths=(BASE/'events',BASE/'events.old',Path('/var/log/messages'),Path('/var/log/syslog'))
+    for path in paths:
         try:
-            if not stat.S_ISREG(path.lstat().st_mode):
-                continue
-            with path.open('rb') as log:
-                log.seek(max(0,os.fstat(log.fileno()).st_size-131072))
-                for line in reversed(log.read(131072).decode(errors='replace').splitlines()):
-                    if query.casefold() in line.casefold():
-                        lines.append(line.replace('\0','?'))
+            # Open without following symlinks or blocking on a substituted FIFO;
+            # check the opened object, not a potentially stale pathname stat.
+            fd=os.open(path,os.O_RDONLY|os.O_NONBLOCK|os.O_NOFOLLOW|os.O_CLOEXEC)
+            with os.fdopen(fd,'rb') as log:
+                info=os.fstat(log.fileno())
+                if not stat.S_ISREG(info.st_mode):
+                    continue
+                offset=max(0,info.st_size-131072)
+                log.seek(offset-1 if offset else 0)
+                data=log.read(131073 if offset else 131072)
+            if offset:
+                # Use the preceding byte to distinguish a record boundary from
+                # a fragment; never present a partial first record as whole.
+                previous,data=data[:1],data[1:]
+                if previous!=b'\n':
+                    data=data.partition(b'\n')[2]
+            label=''.join(c if c.isascii() and (c.isalnum() or c in '._-') else '?' for c in path.name)[:24]
+            for line in reversed(data.decode('utf-8',errors='replace').split('\n')):
+                line=''.join(c if c.isprintable() else '?' for c in line)
+                if line and query.casefold() in line.casefold():
+                    lines.append(label+': '+line[:512]+('…' if len(line)>512 else ''))
+                    if len(lines)>=2000:
+                        return lines
         except OSError:
             continue
     return lines or ['No matching readable events']

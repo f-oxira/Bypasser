@@ -29,7 +29,7 @@ static bool tool_page(void)
         {"Control Panel","Choose a tool, then open it.",5,0x79c9ff,true},
         {"Switch apps","Select a session. Alt+T switches apps, Ctrl+] closes one.",5,0x88cbff,true},
         {"Resource Monitor","Processor, memory and network activity",8,0x70dbc3,false},
-        {"Event Viewer","Session activity, newest first",4,0x99bcff,false},
+        {"Event Viewer","Readable tails grouped by source, newest first within each",4,0x99bcff,false},
         {"Device Manager","Hardware and device availability",5,0x7ed5ff,false},
         {"Driver Manager","Kernel and device bindings",6,0x8ecaff,false},
         {"Disk Management","Storage capacity and partitions",2,0xffca75,false},
