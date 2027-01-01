@@ -103,13 +103,21 @@ with tempfile.TemporaryDirectory() as tmp:
         if path == node:
             return SimpleNamespace(st_mode=stat.S_IFBLK, st_rdev=os.makedev(254,0))
         return real_stat(path, *args, **kwargs)
-    completed=SimpleNamespace(returncode=0,stdout='TYPE=ext4\\nUSAGE=filesystem\\n')
+    completed=SimpleNamespace(returncode=0,stdout='TYPE=ext4\nUSAGE=filesystem\n')
     with patch.object(Path,'stat',fake_stat), patch.object(manager.subprocess,'run',return_value=completed) as run:
         assert manager.probe_block_metadata('vda',root)=={'TYPE':'ext4','USAGE':'filesystem'}
         args,kwargs=run.call_args
         assert args[0] == ['/usr/sbin/blkid','-p','-o','export','-s','TYPE','-s','USAGE','-s','PTTYPE','--',str(node)]
         assert kwargs['timeout']==3 and kwargs['check'] is False
-    # A changed major/minor number blocks the probe entirely.
+
+    # A failed or timed-out probe is unknown, never a partial metadata result.
+    with patch.object(Path,'stat',fake_stat), patch.object(manager.subprocess,'run',return_value=SimpleNamespace(returncode=2,stdout='TYPE=ext4\\n')) as run:
+        assert manager.probe_block_metadata('vda',root) is None
+        run.assert_called_once()
+    import subprocess
+    with patch.object(Path,'stat',fake_stat), patch.object(manager.subprocess,'run',side_effect=subprocess.TimeoutExpired('blkid',3)):
+        assert manager.probe_block_metadata('vda',root) is None
+        # A changed major/minor number blocks the probe entirely.
     (sysfs/'dev').write_text('254:1')
     with patch.object(Path,'stat',fake_stat), patch.object(manager.subprocess,'run') as run:
         assert manager.probe_block_metadata('vda',root) is None
