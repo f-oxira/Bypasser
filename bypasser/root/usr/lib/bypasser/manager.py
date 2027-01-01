@@ -397,7 +397,7 @@ def probe_block_metadata(name, root=Path('/'), executable=Path('/usr/sbin/blkid'
         if f'{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}' != number:
             return None
         result = subprocess.run(
-            [str(executable), '-p', '-o', 'export', '--', str(node)],
+            [str(executable), '-p', '-o', 'export', '-s', 'TYPE', '-s', 'USAGE', '-s', 'PTTYPE', '--', str(node)],
             check=False, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             text=True, timeout=3)
         if result.returncode != 0:
@@ -432,7 +432,8 @@ def report(page, root=Path('/'), home=None):
     if page == 'Storage':
         rows = ['Installed system' if installed else 'Live session / changes are temporary',
                 'Read-only inventory; no partition writes.',
-                'Resize: unavailable until offline safety checks exist.']
+                'Resize: unavailable until offline safety checks exist.',
+                'Snapshots are not safe-to-format checks.']
         mounts=mount_devices(root)
         swaps=swap_devices(root)
         for label, path in [('System', root), ('Home', home)]:

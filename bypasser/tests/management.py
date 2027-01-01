@@ -142,6 +142,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (holder/'uuid').write_text('CRYPT-LUKS2-DO-NOT-DISPLAY')
     (disk/'size').write_text('20971520')
     (part/'partition').write_text('2')
+    (part/'start').write_text('2048')
     (part/'size').write_text('10485760')
     (disk/'ro').write_text('1')
     (disk/'dev').write_text('254:0')
