@@ -340,6 +340,73 @@ def swap_devices(root):
         return None
 
 
+def partition_extent(part):
+    """Return validated Linux sysfs geometry in 512-byte sectors.
+
+    This is display metadata only. It is not a partition-table parser and
+    must never be used as authority for a write or resize operation.
+    """
+    number=read(part/'partition')
+    start=read(part/'start')
+    size=read(part/'size')
+    if (not number.isascii() or not number.isdecimal() or int(number)<1
+            or not start.isascii() or not start.isdecimal()
+            or not size.isascii() or not size.isdecimal() or int(size)<1):
+        return None
+    start=int(start)
+    size=int(size)
+    if start<1 or start+size-1>2**63-1:
+        return None
+    return {'number':int(number),'start':start,'size':size,'end':start+size-1}
+
+
+
+def parse_blkid_export(output):
+    """Accept only a small, bounded subset of util-linux blkid export data."""
+    if not isinstance(output, str) or len(output) > 4096:
+        return None
+    fields = {}
+    for line in output.splitlines():
+        if not line or '=' not in line:
+            return None
+        key, value = line.split('=', 1)
+        if key not in ('TYPE', 'USAGE', 'PTTYPE') or key in fields:
+            return None
+        if not re.fullmatch(r'[A-Za-z0-9_.+-]{1,32}', value):
+            return None
+        fields[key] = value
+    return fields or None
+
+
+def probe_block_metadata(name, root=Path('/'), executable=Path('/usr/sbin/blkid')):
+    """Read signatures only after matching a /dev block node to sysfs identity.
+
+    A probe is advisory metadata, not proof that a disk is safe to modify.
+    """
+    if not re.fullmatch(r'[a-zA-Z0-9]+', name):
+        return None
+    sysfs = root/'sys/class/block'/name
+    number = read(sysfs/'dev')
+    if not re.fullmatch(r'[0-9]+:[0-9]+', number):
+        return None
+    try:
+        node = root/'dev'/name
+        info = node.stat()
+        if not stat.S_ISBLK(info.st_mode):
+            return None
+        if f'{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}' != number:
+            return None
+        result = subprocess.run(
+            [str(executable), '-p', '-o', 'export', '-s', 'TYPE', '-s', 'USAGE', '-s', 'PTTYPE', '--', str(node)],
+            check=False, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, timeout=3)
+        if result.returncode != 0:
+            return None
+        return parse_blkid_export(result.stdout)
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        return None
+
+
 def block_observations(part, mounts, swaps=None):
     """Report observed flags, not whether a block device is safe to change."""
     number=read(part/'dev')
@@ -364,6 +431,8 @@ def report(page, root=Path('/'), home=None):
         return hardware(root)
     if page == 'Storage':
         rows = ['Installed system' if installed else 'Live session / changes are temporary',
+                'Read-only inventory; no partition writes.',
+                'Resize: unavailable until offline safety checks exist.',
                 'Snapshots are not safe-to-format checks.']
         mounts=mount_devices(root)
         swaps=swap_devices(root)
@@ -379,17 +448,25 @@ def report(page, root=Path('/'), home=None):
                 if read(disk/'removable') == '1':
                     flags.append('removable')
                 rows.append(f'{disk.name}   /   {int(sectors)/2**21:.1f} GiB ' + ', '.join(flags))
+                metadata = probe_block_metadata(disk.name, root)
+                rows.append('  Partition table: ' + (metadata or {}).get('PTTYPE', 'Unknown'))
                 rows.extend(block_observations(disk,mounts,swaps))
-                for part in sorted(disk.glob('*/partition')):
-                    size = read(part.parent/'size')
-                    if not size.isdecimal():
+                for marker in sorted(disk.glob('*/partition')):
+                    part=marker.parent
+                    extent=partition_extent(part)
+                    if extent is None:
+                        rows.append(f'  {part.name}: geometry unavailable')
                         continue
                     suffix = ''
-                    for holder in (part.parent/'holders').glob('dm-*'):
+                    for holder in (part/'holders').glob('dm-*'):
                         if read(holder/'dm/uuid').startswith('CRYPT-LUKS'):
                             suffix = ' / LUKS open'
-                    rows.append(f'  {part.parent.name}   {int(size)/2048:.0f} MiB{suffix}')
-                    rows.extend(block_observations(part.parent,mounts,swaps))
+                    rows.append(
+                        f"  {part.name}   {extent['size']/2048:.0f} MiB"
+                        f" / start {extent['start']} / end {extent['end']}{suffix}")
+                    rows.extend(block_observations(part,mounts,swaps))
+                    part_metadata = probe_block_metadata(part.name, root)
+                    rows.append('  Filesystem: ' + (part_metadata or {}).get('TYPE', 'Unknown'))
         return rows
     if page == 'Drivers':
         rows = ['Kernel   /   ' + platform.release()[:26]]

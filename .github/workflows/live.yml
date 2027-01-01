@@ -1,5 +1,7 @@
 name: Bypasser live ISO
 on:
+  push:
+    branches: [work/disk-management-inventory]
   workflow_dispatch:
     inputs:
       dual_root_test:
@@ -101,6 +103,7 @@ jobs:
       - run: python3 bypasser/tests/wifi-session.py
       - run: python3 bypasser/tests/radio-status.py
       - run: python3 -B bypasser/tests/management.py
+      - run: python3 -B bypasser/tests/storage-inventory.py
       - run: python3 -B bypasser/tests/tools.py
       - run: timeout 40 python3 -B bypasser/tests/recording.py
       - run: python3 -B bypasser/tests/profile_switch.py
